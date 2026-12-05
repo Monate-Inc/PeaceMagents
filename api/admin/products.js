@@ -11,6 +11,12 @@ function slugify(value) {
     .slice(0, 80);
 }
 
+/* Retail barcodes (EAN/UPC/Code 128/Code 39) and QR payloads we accept. */
+function cleanBarcode(value) {
+  const barcode = String(value ?? "").trim();
+  return /^[A-Za-z0-9._/+%$ -]{4,64}$/.test(barcode) ? barcode : "";
+}
+
 function parseInteger(value) {
   if (typeof value === "number") {
     return Number.isInteger(value) ? value : null;
@@ -89,19 +95,63 @@ export default async function handler(req, res) {
     }
 
     if (req.method === "GET") {
-      const { data, error } = await supabaseAdmin
-        .from("products")
-        .select("*")
-        .order("sort_order", { ascending: true })
-        .order("name", { ascending: true });
+      /* ---- Barcode lookup: GET /api/admin/products?barcode=… ---- */
+      const barcode = cleanBarcode(req.query?.barcode);
 
-      if (error) {
-        throw error;
+      if (req.query?.barcode !== undefined) {
+        if (!barcode) {
+          return json(res, 400, {
+            ok: false,
+            error: "That does not look like a barcode.",
+          });
+        }
+
+        const { data: link, error: linkError } = await supabaseAdmin
+          .from("product_barcodes")
+          .select("barcode, size, products ( * )")
+          .eq("barcode", barcode)
+          .maybeSingle();
+
+        if (linkError) throw linkError;
+
+        return json(res, 200, {
+          ok: true,
+          barcode,
+          found: Boolean(link?.products),
+          size: link?.size || null,
+          product: link?.products || null,
+        });
+      }
+
+      const [productsResult, barcodesResult] = await Promise.all([
+        supabaseAdmin
+          .from("products")
+          .select("*")
+          .order("sort_order", { ascending: true })
+          .order("name", { ascending: true }),
+        supabaseAdmin
+          .from("product_barcodes")
+          .select("barcode, product_id, size")
+          .order("created_at", { ascending: true }),
+      ]);
+
+      if (productsResult.error) throw productsResult.error;
+      if (barcodesResult.error) throw barcodesResult.error;
+
+      const byProduct = new Map();
+
+      for (const row of barcodesResult.data || []) {
+        const list = byProduct.get(row.product_id) || [];
+        list.push({ barcode: row.barcode, size: row.size });
+        byProduct.set(row.product_id, list);
       }
 
       return json(res, 200, {
         ok: true,
-        products: data || [],
+        products: (productsResult.data || []).map((product) => ({
+          ...product,
+          barcodes: byProduct.get(product.id) || [],
+        })),
       });
     }
 
@@ -242,8 +292,86 @@ export default async function handler(req, res) {
     }
 
     /* ==========================================================
+       POST { action } — link or unlink a barcode
+    ========================================================== */
+    if (body.action === "link-barcode") {
+      const barcode = cleanBarcode(body.barcode);
+      const productId =
+        typeof body.productId === "string" ? body.productId.trim() : "";
+
+      if (!barcode || !productId) {
+        return json(res, 400, {
+          ok: false,
+          error: "A barcode and a product are required.",
+        });
+      }
+
+      const { data, error } = await supabaseAdmin.rpc("admin_link_barcode", {
+        p_barcode: barcode,
+        p_product_id: productId,
+        p_size: typeof body.size === "string" ? body.size : null,
+        p_created_by: auth.user.id,
+      });
+
+      if (error) {
+        return json(res, 400, {
+          ok: false,
+          error: error.message || "Unable to link the barcode.",
+        });
+      }
+
+      return json(res, 200, { ok: true, link: data });
+    }
+
+    if (body.action === "unlink-barcode") {
+      const barcode = cleanBarcode(body.barcode);
+
+      if (!barcode) {
+        return json(res, 400, { ok: false, error: "A barcode is required." });
+      }
+
+      const { error } = await supabaseAdmin
+        .from("product_barcodes")
+        .delete()
+        .eq("barcode", barcode);
+
+      if (error) throw error;
+
+      return json(res, 200, { ok: true });
+    }
+
+    /* ==========================================================
        POST — create a new product
     ========================================================== */
+    const newBarcode =
+      body.barcode === undefined || body.barcode === null || body.barcode === ""
+        ? null
+        : cleanBarcode(body.barcode);
+
+    if (newBarcode === "") {
+      return json(res, 400, {
+        ok: false,
+        error: "That does not look like a barcode.",
+      });
+    }
+
+    if (newBarcode) {
+      const { data: taken, error: takenError } = await supabaseAdmin
+        .from("product_barcodes")
+        .select("barcode")
+        .eq("barcode", newBarcode)
+        .maybeSingle();
+
+      if (takenError) throw takenError;
+
+      if (taken) {
+        return json(res, 409, {
+          ok: false,
+          error: "This barcode is already linked to a product.",
+        });
+      }
+    }
+
     const name =
       typeof body.name === "string" ? body.name.trim() : "";
 
@@ -319,9 +447,31 @@ export default async function handler(req, res) {
       });
     }
 
+    let barcodeWarning = null;
+
+    if (newBarcode) {
+      const { error: linkError } = await supabaseAdmin.rpc(
+        "admin_link_barcode",
+        {
+          p_barcode: newBarcode,
+          p_product_id: data.id,
+          p_size: typeof body.barcodeSize === "string" ? body.barcodeSize : null,
+          p_created_by: auth.user.id,
+        }
+      );
+
+      if (linkError) {
+        console.error("Barcode link error:", linkError);
+        barcodeWarning =
+          "The product was created, but its barcode could not be linked: " +
+          linkError.message;
+      }
+    }
+
     return json(res, 201, {
       ok: true,
       product: data,
+      warning: barcodeWarning,
     });
   } catch (error) {
     console.error("Admin products error:", error);

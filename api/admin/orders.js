@@ -39,11 +39,15 @@ export default async function handler(req, res) {
         payment_reference,
         created_at,
         updated_at,
+        payment_raw_response,
         order_items (
+          product_name,
+          size,
           quantity
         )
       `)
-      .order("created_at", { ascending: false });
+      .order("created_at", { ascending: false })
+      .limit(500);
 
     if (error) {
       throw error;
@@ -55,6 +59,13 @@ export default async function handler(req, res) {
         (total, item) => total + Number(item.quantity || 0),
         0
       ),
+      items: (order.order_items || []).map((item) => ({
+        name: item.product_name,
+        size: item.size,
+        quantity: item.quantity,
+      })),
+      needs_review: Boolean(order.payment_raw_response?.review),
+      payment_raw_response: undefined,
       order_items: undefined,
     }));
 

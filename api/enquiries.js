@@ -17,6 +17,11 @@ export default async function handler(req, res) {
     const body =
       typeof req.body === "string" ? JSON.parse(req.body) : req.body || {};
 
+    // Honeypot: real shoppers never see or fill this field.
+    if (cleanString(body.website, 200)) {
+      return json(res, 200, { ok: true });
+    }
+
     const productSlug = cleanString(body.productSlug, 160);
     const channel = cleanString(body.channel, 20).toLowerCase();
     const customerName = cleanString(body.customerName, 120) || null;

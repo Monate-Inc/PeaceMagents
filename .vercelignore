@@ -1,0 +1,6 @@
+dev/
+tests/
+supabase/
+.github/
+*.md
+.env*

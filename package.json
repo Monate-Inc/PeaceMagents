@@ -1,22 +1,24 @@
 {
   "name": "peacemagents-production",
   "version": "1.0.0",
-  "main": "index.js",
   "engines": {
     "node": "22.x"
   },
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "preview": "node dev/mock-server.mjs",
+    "test": "node --test --experimental-test-module-mocks tests/*.test.mjs",
+    "test:e2e": "python3 dev/e2e.py",
+    "dev": "npx vercel dev"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "description": "",
+  "description": "PeaceMagents storefront, admin and payment API",
   "dependencies": {
     "@supabase/supabase-js": "^2.116.0"
   },
   "devDependencies": {
-    "vercel": "^59.23.2"
+    "@electric-sql/pglite": "^0.6.1"
   },
   "type": "module"
 }

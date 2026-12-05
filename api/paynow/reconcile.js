@@ -1,8 +1,7 @@
+import crypto from "node:crypto";
 import { supabaseAdmin } from "../../lib/supabase.js";
-import {
-  pollPaynowTransaction,
-  getPaynowStatus,
-} from "../../lib/paynow.js";
+import { pollPaynowTransaction } from "../../lib/paynow.js";
+import { settleOrderFromPaynow } from "../../lib/paynow-settle.js";
 import { json, methodNotAllowed } from "../../lib/http.js";
 
 function authorized(req) {
@@ -12,78 +11,22 @@ function authorized(req) {
     return false;
   }
 
-  return req.headers.authorization === `Bearer ${secret}`;
-}
+  const expected = Buffer.from(`Bearer ${secret}`);
+  const received = Buffer.from(String(req.headers.authorization || ""));
 
-function amountToCents(value) {
-  const normalized = String(value ?? "").trim().replace(",", ".");
-  if (!/^\d+(\.\d{1,2})?$/.test(normalized)) {
-    return null;
-  }
-
-  const amount = Number(normalized);
-
-  if (!Number.isFinite(amount) || amount < 0) {
-    return null;
-  }
-
-  return Math.round(amount * 100);
-}
-
-function isPaidStatus(status) {
-  return [
-    "paid",
-    "awaiting delivery",
-    "delivered",
-  ].includes(status);
-}
-
-function isCancelledStatus(status) {
-  return status === "cancelled";
-}
-
-async function releaseReservation(orderId, reason) {
-  const { data, error } = await supabaseAdmin.rpc(
-    "release_order_reservation",
-    {
-      p_order_id: orderId,
-      p_reason: reason,
-    }
+  return (
+    expected.length === received.length &&
+    crypto.timingSafeEqual(expected, received)
   );
-
-  if (error) {
-    throw new Error(
-      `Failed to release reservation: ${error.message}`
-    );
-  }
-
-  return data;
 }
 
-async function confirmPayment(
-  orderId,
-  paynowReference,
-  amountCents,
-  rawResponse
-) {
-  const { data, error } = await supabaseAdmin.rpc(
-    "confirm_order_paid",
-    {
-      p_order_id: orderId,
-      p_paynow_reference: paynowReference,
-      p_paynow_amount_cents: amountCents,
-      p_raw_response: rawResponse,
-    }
-  );
-
-  if (error) {
-    throw new Error(
-      `Failed to confirm payment: ${error.message}`
-    );
-  }
-
-  return data;
-}
+/*
+ * How long an unpaid, never-completed Paynow transaction keeps its
+ * stock reserved after the order expires (default 2 hours; set
+ * RESERVATION_GRACE_HOURS to change it). A payment that still arrives
+ * after that is flagged for manual review, never dropped.
+ */
+const STALE_HOURS = Math.max(Number(process.env.RESERVATION_GRACE_HOURS) || 2, 0.5);
 
 export default async function handler(req, res) {
   if (req.method !== "POST") {
@@ -133,132 +76,81 @@ export default async function handler(req, res) {
     };
 
     try {
+      const hoursExpired =
+        (Date.now() - new Date(order.expires_at).getTime()) / 36e5;
+
       if (!order.payment_poll_url) {
-        result.outcome = "missing_poll_url";
+        /*
+         * No PollUrl was ever saved. Normally that means Paynow
+         * initiation failed and the reservation was released at
+         * once; if it is still here a day later, nothing can be
+         * polled, so flag it for a person rather than guess.
+         */
+        result.outcome =
+          hoursExpired >= STALE_HOURS ? "manual_review" : "missing_poll_url";
         results.push(result);
         continue;
       }
 
-      const paynow = await pollPaynowTransaction(
-        order.payment_poll_url
-      );
+      const paynow = await pollPaynowTransaction(order.payment_poll_url);
 
-      const reference = String(
-        paynow.reference || ""
-      ).trim();
-
-      if (
-        !reference ||
-        reference !== String(order.order_number).trim()
-      ) {
-        throw new Error(
-          "Paynow reference does not match order reference."
-        );
-      }
-
-      const amountCents = amountToCents(paynow.amount);
-
-      if (amountCents === null) {
-        throw new Error(
-          "Paynow returned an invalid transaction amount."
-        );
-      }
-
-      const status = getPaynowStatus(paynow);
-
-      result.paynowStatus = status;
-
-      const { data: currentOrder, error: orderError } =
-        await supabaseAdmin
-          .from("orders")
-          .select("id,total_cents,status")
-          .eq("id", order.id)
-          .single();
+      const { data: currentOrder, error: orderError } = await supabaseAdmin
+        .from("orders")
+        .select("id, order_number, total_cents, status")
+        .eq("id", order.id)
+        .single();
 
       if (orderError) {
-        throw new Error(
-          `Unable to reload order: ${orderError.message}`
-        );
+        throw new Error(`Unable to reload order: ${orderError.message}`);
       }
 
-      if (currentOrder.status !== "pending_payment") {
-        result.outcome =
-          currentOrder.status === "paid"
-            ? "already_paid"
-            : "order_no_longer_pending";
-
-        results.push(result);
-        continue;
-      }
-
-      if (isPaidStatus(status)) {
-        const paynowReference = String(
-          paynow.paynowreference || ""
-        ).trim();
-
-        if (!paynowReference) {
-          throw new Error(
-            "Paid Paynow transaction has no Paynow reference."
-          );
-        }
-
-        if (amountCents !== currentOrder.total_cents) {
-          throw new Error(
-            `Amount mismatch: Paynow ${amountCents} vs order ${currentOrder.total_cents}.`
-          );
-        }
-
-        await confirmPayment(
-          order.id,
-          paynowReference,
-          amountCents,
-          paynow
-        );
-
-        result.outcome = "paid";
-        results.push(result);
-        continue;
-      }
-
-      if (isCancelledStatus(status)) {
-        await releaseReservation(
-          order.id,
-          "payment-cancelled"
-        );
-
-        result.outcome = "released_cancelled";
-        results.push(result);
-        continue;
-      }
-
-      /*
-       * Created / Sent:
-       * The Paynow transaction still exists and may still be
-       * payable. Do not destroy the reservation.
-       *
-       * Disputed / Refunded:
-       * These states should not normally occur while our local
-       * order is still pending. Leave the reservation intact
-       * and surface the state for manual reconciliation.
-       */
-      if (status === "disputed" || status === "refunded") {
-        result.outcome = "manual_review";
-        results.push(result);
-        continue;
-      }
-
-      result.outcome = "still_pending";
-      results.push(result);
-    } catch (error) {
-      console.error(
-        "reconcile_order_failed",
-        order.order_number,
-        error
+      const settled = await settleOrderFromPaynow(
+        supabaseAdmin,
+        currentOrder,
+        paynow
       );
 
+      result.paynowStatus = settled.paynowStatus;
+
+      if (settled.outcome === "rejected") {
+        throw new Error(settled.error);
+      }
+
+      if (settled.outcome === "cancelled" || settled.outcome === "failed") {
+        result.outcome = `released_${settled.outcome}`;
+      } else if (settled.outcome === "not_pending") {
+        result.outcome = "order_no_longer_pending";
+      } else if (settled.outcome === "pending") {
+        /*
+         * Created / Sent: Paynow says nobody has paid. Keep the
+         * reservation while the payment could still plausibly be
+         * completed, then give the stock back to the shop.
+         */
+        if (hoursExpired >= STALE_HOURS) {
+          const { error: releaseError } = await supabaseAdmin.rpc(
+            "release_order_reservation",
+            { p_order_id: order.id, p_reason: "payment-abandoned" }
+          );
+
+          if (releaseError) {
+            throw new Error(
+              `Failed to release reservation: ${releaseError.message}`
+            );
+          }
+
+          result.outcome = "released_abandoned";
+        } else {
+          result.outcome = "still_pending";
+        }
+      } else {
+        result.outcome = settled.outcome;
+      }
+
+      results.push(result);
+    } catch (error) {
+      console.error("reconcile_order_failed", order.order_number, error);
       result.outcome = "error";
       result.error = error.message;
-
       results.push(result);
     }
   }

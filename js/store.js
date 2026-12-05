@@ -1,17 +1,17 @@
 /**
  * DATA STORE
  * ============================================================
- * Products are read live from Supabase (public anon key, RLS-scoped
- * to active products only). Checkout and enquiries hit the real
- * backend (/api/checkout, /api/enquiries). The cart itself stays in
- * localStorage — that's pre-checkout client state, not the order of
- * record, so it doesn't need a server round trip to manage.
+ * Products are read live from Supabase over its REST API with the
+ * public anon key (row-level security limits that key to active
+ * products). Checkout, order status and enquiries go through our
+ * own /api endpoints. The bag lives in localStorage: it is
+ * pre-checkout state, not the order of record.
  *
- * main.js and admin.js never touch localStorage or Supabase
- * directly for products/orders — only this file does.
+ * main.js never touches localStorage or the network directly.
  */
 
-const CART_KEY = "pm_cart";
+const CART_KEY = "pm_cart_v2";
+const PENDING_ORDER_KEY = "pm_pending_order";
 
 function read(key, fallback) {
   try {
@@ -24,81 +24,97 @@ function read(key, fallback) {
 
 function write(key, value) {
   try {
-    localStorage.setItem(key, JSON.stringify(value));
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(value));
     return true;
   } catch {
     return false;
   }
 }
 
-/* ============================================================
-   SUPABASE CLIENT (lazy, cached)
-============================================================ */
+async function requestJson(url, options) {
+  const response = await fetch(url, options);
+  let data = null;
 
-let supabaseClientPromise = null;
-
-async function getSupabaseClient() {
-  if (!supabaseClientPromise) {
-    supabaseClientPromise = (async () => {
-      const response = await fetch("/api/config");
-      const config = await response.json();
-
-      if (!response.ok || !config.ok) {
-        throw new Error(config.error || "Unable to load app configuration.");
-      }
-
-      const { createClient } = await import(
-        "https://esm.sh/@supabase/supabase-js@2.116.0"
-      );
-
-      return createClient(config.supabaseUrl, config.supabaseAnonKey);
-    })();
+  try {
+    data = await response.json();
+  } catch {
+    data = null;
   }
 
-  return supabaseClientPromise;
+  return { response, data };
 }
 
 /* ============================================================
-   PRODUCTS — live from Supabase, cached in memory per page load
+   PRODUCTS
 ============================================================ */
 
+let configPromise = null;
 let productsCache = [];
+
+function loadConfig() {
+  if (!configPromise) {
+    configPromise = requestJson("/api/config").then(({ response, data }) => {
+      if (!response.ok || !data?.ok) {
+        configPromise = null;
+        throw new Error(data?.error || "Unable to load shop configuration.");
+      }
+      return data;
+    });
+  }
+
+  return configPromise;
+}
+
+/* Only same-site asset paths and https URLs are ever used as image sources. */
+function safeImage(url) {
+  const value = String(url || "").trim();
+  if (/^https:\/\//i.test(value)) return value;
+  if (/^[a-z0-9][a-z0-9/_.-]*\.(jpe?g|png|webp|avif)$/i.test(value)) return value;
+  return "";
+}
 
 function mapProductRow(row) {
   return {
     id: row.slug,
     slug: row.slug,
     name: row.name,
-    description: row.description,
+    description: row.description || "",
     price: row.price_cents / 100,
-    currency: row.currency,
-    category: row.category,
-    sizes: row.sizes || [],
-    tag: row.tag,
-    image: row.image_url,
-    alt: row.alt_text,
-    allowDirectCheckout: row.allow_direct_checkout,
-    active: row.active,
-    // Available stock, not gross stock — mirrors what the checkout
-    // RPC actually enforces (stock minus other pending reservations).
+    priceCents: row.price_cents,
+    currency: row.currency || "USD",
+    category: row.category || "",
+    sizes: Array.isArray(row.sizes) && row.sizes.length ? row.sizes : ["One size"],
+    tag: row.tag || "",
+    image: safeImage(row.image_url),
+    alt: row.alt_text || row.name,
+    allowDirectCheckout: row.allow_direct_checkout !== false,
+    // Available stock, not gross stock: what the checkout will actually
+    // allow (stock minus units held by other shoppers' pending payments).
     stock: Math.max((row.stock ?? 0) - (row.reserved_stock ?? 0), 0),
   };
 }
 
 export async function loadProducts() {
-  const supabase = await getSupabaseClient();
+  const config = await loadConfig();
+  const columns =
+    "slug,name,description,price_cents,currency,category,sizes,tag,image_url,alt_text,allow_direct_checkout,stock,reserved_stock,sort_order";
 
-  const { data, error } = await supabase
-    .from("products")
-    .select(
-      "slug, name, description, price_cents, currency, category, sizes, tag, image_url, alt_text, allow_direct_checkout, active, stock, reserved_stock, sort_order"
-    )
-    .eq("active", true)
-    .order("sort_order", { ascending: true });
+  const { response, data } = await requestJson(
+    `${config.supabaseUrl}/rest/v1/products?select=${columns}&active=eq.true&order=sort_order.asc,name.asc`,
+    {
+      headers: {
+        apikey: config.supabaseAnonKey,
+        Authorization: `Bearer ${config.supabaseAnonKey}`,
+      },
+    }
+  );
 
-  if (error) throw error;
+  if (!response.ok || !Array.isArray(data)) {
+    throw new Error(data?.message || "Unable to load products.");
+  }
 
-  productsCache = (data || []).map(mapProductRow);
+  productsCache = data.map(mapProductRow);
   return productsCache;
 }
 
@@ -107,49 +123,122 @@ export function getProducts() {
 }
 
 export function getProduct(id) {
-  return productsCache.find((p) => p.id === id) || null;
+  return productsCache.find((product) => product.id === id) || null;
 }
 
 /* ============================================================
-   CART — local, pre-checkout only
+   BAG — lines of { slug, size, qty }
 ============================================================ */
 
 export function getCart() {
-  return read(CART_KEY, {});
+  const lines = read(CART_KEY, []);
+  if (!Array.isArray(lines)) return [];
+
+  return lines.filter(
+    (line) =>
+      line &&
+      typeof line.slug === "string" &&
+      Number.isInteger(line.qty) &&
+      line.qty > 0
+  );
 }
 
-export function saveCart(cart) {
-  write(CART_KEY, cart);
+function saveCart(lines) {
+  write(CART_KEY, lines);
 }
 
-export function addToCart(productId, qty = 1) {
-  const cart = getCart();
-  cart[productId] = (cart[productId] || 0) + qty;
-  saveCart(cart);
-  return cart;
+function sameLine(line, slug, size) {
+  return line.slug === slug && (line.size || null) === (size || null);
 }
 
-export function setCartQty(productId, qty) {
-  const cart = getCart();
-  if (qty <= 0) {
-    delete cart[productId];
-  } else {
-    cart[productId] = qty;
+/** Units of one product in the bag across every size (stock is per product). */
+export function cartQtyForProduct(slug) {
+  return getCart()
+    .filter((line) => line.slug === slug)
+    .reduce((sum, line) => sum + line.qty, 0);
+}
+
+/**
+ * Adds to the bag without exceeding available stock.
+ * @returns { ok, added, error? }
+ */
+export function addToCart(slug, size, qty = 1) {
+  const product = getProduct(slug);
+  if (!product) return { ok: false, added: 0, error: "That product is no longer available." };
+
+  const room = product.stock - cartQtyForProduct(slug);
+  const added = Math.min(qty, room);
+
+  if (added <= 0) {
+    return {
+      ok: false,
+      added: 0,
+      error:
+        product.stock <= 0
+          ? `${product.name} is sold out.`
+          : `Only ${product.stock} of ${product.name} available, and they're already in your bag.`,
+    };
   }
-  saveCart(cart);
-  return cart;
+
+  const lines = getCart();
+  const existing = lines.find((line) => sameLine(line, slug, size));
+
+  if (existing) existing.qty += added;
+  else lines.push({ slug, size: size || null, qty: added });
+
+  saveCart(lines);
+  return { ok: true, added };
 }
 
-export function removeFromCart(productId) {
-  return setCartQty(productId, 0);
+export function setCartQty(slug, size, qty) {
+  let lines = getCart();
+
+  if (qty <= 0) {
+    lines = lines.filter((line) => !sameLine(line, slug, size));
+  } else {
+    const line = lines.find((item) => sameLine(item, slug, size));
+    if (line) line.qty = qty;
+  }
+
+  saveCart(lines);
+  return lines;
 }
 
 export function clearCart() {
-  saveCart({});
+  saveCart([]);
 }
 
 export function cartItemCount() {
-  return Object.values(getCart()).reduce((sum, qty) => sum + qty, 0);
+  return getCart().reduce((sum, line) => sum + line.qty, 0);
+}
+
+/** Drops lines whose product has gone and trims quantities to live stock. */
+export function reconcileCart() {
+  const lines = getCart();
+  const used = new Map();
+  const kept = [];
+  let changed = false;
+
+  for (const line of lines) {
+    const product = getProduct(line.slug);
+
+    if (!product || !product.allowDirectCheckout) {
+      changed = true;
+      continue;
+    }
+
+    const room = product.stock - (used.get(line.slug) || 0);
+    const qty = Math.min(line.qty, room);
+
+    if (qty !== line.qty) changed = true;
+    if (qty <= 0) continue;
+
+    used.set(line.slug, (used.get(line.slug) || 0) + qty);
+    kept.push({ ...line, qty });
+  }
+
+  if (changed) saveCart(kept);
+  return changed;
 }
 
 /* ============================================================
@@ -157,16 +246,15 @@ export function cartItemCount() {
 ============================================================ */
 
 /**
- * Creates a pending order + Paynow transaction on the server, then
- * returns the Paynow browserUrl to redirect the shopper to. Does
- * NOT redirect itself — main.js decides when/how to navigate.
+ * Creates a pending order and a Paynow transaction on the server and
+ * returns the Paynow URL to send the shopper to. The bag is kept
+ * until the payment is confirmed, so a cancelled payment loses nothing.
  */
 export async function checkout({ customerName, customerEmail, customerPhone }) {
-  const cart = getCart();
-  const items = Object.entries(cart).map(([slug, quantity]) => ({
-    slug,
-    quantity: Number(quantity),
-    size: null,
+  const items = getCart().map((line) => ({
+    slug: line.slug,
+    quantity: line.qty,
+    size: line.size,
   }));
 
   if (!items.length) {
@@ -174,23 +262,48 @@ export async function checkout({ customerName, customerEmail, customerPhone }) {
   }
 
   try {
-    const response = await fetch("/api/checkout", {
+    const { response, data } = await requestJson("/api/checkout", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ items, customerName, customerEmail, customerPhone }),
     });
 
-    const data = await response.json();
-
-    if (!response.ok || !data.ok) {
-      return { ok: false, error: data.error || "Checkout could not be completed." };
+    if (!response.ok || !data?.ok || !data.browserUrl) {
+      return { ok: false, error: data?.error || "Checkout could not be started. Nothing has been charged." };
     }
 
-    clearCart();
+    write(PENDING_ORDER_KEY, data.orderNumber);
     return { ok: true, browserUrl: data.browserUrl, orderNumber: data.orderNumber };
   } catch (error) {
     console.error("Checkout request failed:", error);
-    return { ok: false, error: "Could not reach checkout — check your connection and try again." };
+    return { ok: false, error: "Couldn't reach checkout. Check your connection and try again. Nothing has been charged." };
+  }
+}
+
+export function getPendingOrder() {
+  const value = read(PENDING_ORDER_KEY, null);
+  return typeof value === "string" ? value : null;
+}
+
+export function clearPendingOrder() {
+  write(PENDING_ORDER_KEY, null);
+}
+
+/** Asks the server (which asks Paynow) whether an order has been paid. */
+export async function fetchOrderStatus(orderNumber) {
+  try {
+    const { response, data } = await requestJson(
+      `/api/order-status?order=${encodeURIComponent(orderNumber)}`,
+      { cache: "no-store" }
+    );
+
+    if (!response.ok || !data?.ok) {
+      return { ok: false, notFound: response.status === 404, error: data?.error || "Unable to check the order." };
+    }
+
+    return data;
+  } catch {
+    return { ok: false, error: "Couldn't reach the shop to check your order." };
   }
 }
 
@@ -198,27 +311,29 @@ export async function checkout({ customerName, customerEmail, customerPhone }) {
    ENQUIRIES — logged server-side via /api/enquiries
 ============================================================ */
 
-export async function recordEnquiry({ productId, productName, channel }) {
+export async function recordEnquiry({ productId, productName, channel, customerName, customerContact, message, website }) {
   try {
-    const response = await fetch("/api/enquiries", {
+    const { response, data } = await requestJson("/api/enquiries", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        productSlug: productId,
+        productSlug: productId || "",
         productName,
         channel: channel === "call" ? "phone" : channel,
+        customerName,
+        customerContact,
+        message,
+        website,
       }),
+      keepalive: true,
     });
 
-    const data = await response.json();
-
-    if (!response.ok || !data.ok) {
-      console.error("Enquiry logging failed:", data.error);
+    if (!response.ok || !data?.ok) {
+      return { ok: false, error: data?.error || "Could not send the enquiry." };
     }
 
     return data;
-  } catch (error) {
-    console.error("Enquiry request failed:", error);
-    return { ok: false, error: "Could not log the enquiry." };
+  } catch {
+    return { ok: false, error: "Could not send the enquiry. Check your connection." };
   }
 }

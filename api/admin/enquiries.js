@@ -4,7 +4,9 @@ import { json } from "../../lib/http.js";
 
 const ALLOWED_STATUSES = new Set([
   "open",
+  "contacted",
   "sold",
+  "closed",
 ]);
 
 export default async function handler(req, res) {

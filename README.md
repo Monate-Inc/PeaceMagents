@@ -1,0 +1,59 @@
+# PeaceMagents
+
+Streetwear storefront, admin dashboard and payment API for PeaceMagents — *Calm rebels. Everywhere.*
+
+- **Storefront** (`index.html`): scroll-driven opening sequence, shop with search, filters, sizes, bag and Paynow checkout, plus Enquire by WhatsApp, email or call. Light and dark themes.
+- **Admin** (`admin.html`, at `/admin`): scan barcodes with the phone camera to add stock, take stock out, or create a product; see what is in stock, what is held, what came in and what went out; manage products, orders and enquiries.
+- **API** (`api/`): 12 Vercel serverless functions over Supabase (database, auth, storage) and Paynow.
+
+Plain HTML, CSS and JavaScript. There is no build step.
+
+## Try it without any accounts
+
+```bash
+npm install
+npm run preview        # http://localhost:4173
+```
+
+Admin sign-in for the preview: `admin@peacemagents.test` / `preview`. The preview keeps data in memory and replaces Paynow with a pretend payment page, so nothing real is touched.
+
+## Tests
+
+```bash
+npm test               # 40 tests: SQL migrations on a real Postgres (PGlite) + API handlers
+npm run test:e2e       # 76 browser checks; needs `npm run preview` running, plus
+                       # pip install playwright pillow python-barcode
+```
+
+## Go live
+
+1. **Supabase** — in the SQL Editor run every file in `supabase/migrations/` in order, `001` to `010`. If the database already exists, run only the ones not yet applied (`009` and `010` are new). Create a public storage bucket named `product-images`. Create the owner's user under Authentication, then make them an admin:
+   ```sql
+   update public.profiles set role = 'admin' where id = '<that user''s id>';
+   ```
+2. **Environment variables** — copy `.env.example` and set the same names in your host: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `PAYNOW_INTEGRATION_ID`, `PAYNOW_INTEGRATION_KEY`, `APP_URL`, `CRON_SECRET`.
+3. **Deploy** — `npx vercel --prod`, or connect the GitHub repository to Vercel.
+4. **Reconciliation job** — in GitHub → Settings → Secrets, set `PAYNOW_RECONCILE_URL` (`https://<site>/api/paynow/reconcile`) and `PAYNOW_CRON_SECRET` (same value as `CRON_SECRET`). The workflow in `.github/workflows` then settles payments whose callback was missed.
+5. **Paynow** — while the integration is in test mode, pay with the merchant's own login email and Paynow's test numbers; ask Paynow to set it live when the test payments confirm.
+
+## Day to day
+
+- **New stock arrives:** Admin → Scan → *Stock coming in* → scan each label → enter how many → *Add to stock*.
+- **A new item:** scan its barcode; when it says *New barcode*, choose *Add as a new product*.
+- **Sold in the shop:** Scan → *Stock going out* → scan → *Sold in store*.
+- **What do I have?** The four numbers at the top, the Stock tab per product, and *In & out* for every movement.
+
+Seller contact details live in `js/config.js`. The opening sequence's photographs and featured products are set in the same file (`STAGE_BEATS`).
+
+## Layout
+
+```
+index.html, admin.html     pages
+css/                       styles.css (storefront + shared), admin.css
+js/                        main.js, store.js, admin.js, admin-auth.js, scanner.js, config.js
+js/vendor/                 ZXing barcode decoder (used only where the browser has none built in)
+api/, lib/                 serverless functions and shared server code
+supabase/migrations/       database schema, in order
+dev/                       local preview server and browser checks (never deployed)
+tests/                     database and API tests
+```

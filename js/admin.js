@@ -1,48 +1,25 @@
-import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+import * as auth from "./admin-auth.js";
+import { startCamera, readFromPhoto } from "./scanner.js";
 
-const gate = document.querySelector("[data-admin-gate]");
-const dashboard = document.querySelector("[data-admin-dashboard]");
-
-let supabase = null;
-let accessToken = null;
-let products = [];
-let editingProductId = null;
+const $ = (selector, root = document) => root.querySelector(selector);
+const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
 
 const LOW_STOCK_THRESHOLD = 3;
 
+const gate = $("[data-admin-gate]");
+const dashboard = $("[data-admin-dashboard]");
+const loading = $("[data-admin-loading]");
+
+let products = [];
+let summary = new Map();
+let movements = [];
+let orders = [];
+let editingProductId = null;
 
 /* ============================================================
-   BASIC UI HELPERS
+   HELPERS
 ============================================================ */
-
-function showGate() {
-  gate.style.display = "block";
-  dashboard.style.display = "none";
-}
-
-function showDashboard(user) {
-  gate.style.display = "none";
-  dashboard.style.display = "block";
-
-  const userEl = document.querySelector("[data-admin-user]");
-
-  if (userEl) {
-    userEl.textContent = user?.email
-      ? `Signed in as ${user.email}`
-      : "";
-  }
-}
-
-function setStatus(selector, message, type = "") {
-  const element = document.querySelector(selector);
-
-  if (!element) return;
-
-  element.textContent = message;
-  element.className = `form-status${type ? ` form-status--${type}` : ""}`;
-}
-
-function escapeHtml(value) {
+function esc(value) {
   return String(value ?? "")
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
@@ -51,32 +28,66 @@ function escapeHtml(value) {
     .replaceAll("'", "&#039;");
 }
 
+const usd = (cents) =>
+  new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(cents || 0) / 100);
+
+const when = (iso) =>
+  new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+function setStatus(selector, message, type = "") {
+  const element = $(selector);
+  if (!element) return;
+  element.textContent = message;
+  element.className = `form-status${type ? ` form-status--${type}` : ""}`;
+}
+
+const toastEl = $("[data-toast]");
+let toastTimer = 0;
+
+function toast(message) {
+  toastEl.innerHTML = `<span>${esc(message)}</span>`;
+  toastEl.classList.add("is-on");
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => toastEl.classList.remove("is-on"), 3800);
+}
+
+function safeImage(url) {
+  const value = String(url || "").trim();
+  return /^https:\/\//i.test(value) || /^[a-z0-9][a-z0-9/_.-]*\.(jpe?g|png|webp|avif)$/i.test(value) ? value : "";
+}
+
+const REASON_LABELS = {
+  initial_stock: "Starting stock",
+  restock: "New delivery",
+  "scan-in": "New delivery (scanned)",
+  returned: "Customer return",
+  stocktake: "Stocktake correction",
+  adjustment: "Manual correction",
+  "sold-in-store": "Sold in store",
+  damaged: "Damaged or lost",
+  gifted: "Gift or sample",
+  "sale-paynow": "Sold online (Paynow)",
+};
+
+const IN_REASONS = ["scan-in", "returned", "stocktake"];
+const OUT_REASONS = ["sold-in-store", "damaged", "gifted", "stocktake"];
 
 /* ============================================================
    API
 ============================================================ */
-
 async function api(path, options = {}) {
-  if (!accessToken) {
-    throw new Error("Your admin session has expired.");
+  const token = await auth.getAccessToken();
+
+  if (!token) {
+    showGate("Your session has ended. Sign in again.");
+    throw new Error("Your session has ended. Sign in again.");
   }
 
   const headers = new Headers(options.headers || {});
+  headers.set("Authorization", `Bearer ${token}`);
+  if (options.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
 
-  headers.set(
-    "Authorization",
-    `Bearer ${accessToken}`
-  );
-
-  if (options.body && !headers.has("Content-Type")) {
-    headers.set("Content-Type", "application/json");
-  }
-
-  const response = await fetch(path, {
-    ...options,
-    headers,
-  });
-
+  const response = await fetch(path, { ...options, headers });
   let body = null;
 
   try {
@@ -85,1248 +96,1002 @@ async function api(path, options = {}) {
     body = null;
   }
 
+  if (response.status === 401 || response.status === 403) {
+    auth.forgetSession();
+    showGate(body?.error || "Sign in again.");
+  }
+
   if (!response.ok) {
-    throw new Error(
-      body?.error ||
-      `Request failed with HTTP ${response.status}.`
-    );
+    throw new Error(body?.error || `Request failed (${response.status}).`);
   }
 
   return body;
 }
 
-
 /* ============================================================
-   AUTH
+   SIGN IN / OUT
 ============================================================ */
-
-async function loadRuntimeConfig() {
-  const response = await fetch("/api/config", {
-    cache: "no-store",
-  });
-
-  if (!response.ok) {
-    throw new Error("Unable to load application configuration.");
-  }
-
-  const config = await response.json();
-
-  if (!config.supabaseUrl || !config.supabaseAnonKey) {
-    throw new Error("Supabase public configuration is missing.");
-  }
-
-  supabase = createClient(
-    config.supabaseUrl,
-    config.supabaseAnonKey,
-    {
-      auth: {
-        persistSession: true,
-        autoRefreshToken: true,
-        detectSessionInUrl: false,
-      },
-    }
-  );
+function showGate(message = "") {
+  stopCamera();
+  loading.hidden = true;
+  dashboard.hidden = true;
+  gate.hidden = false;
+  setStatus("[data-login-status]", message, message ? "error" : "");
 }
 
-
-async function verifyAdminSession(session) {
-  if (!session?.access_token) {
-    return false;
-  }
-
-  accessToken = session.access_token;
-
-  try {
-    await api("/api/admin/session");
-
-    return true;
-  } catch {
-    accessToken = null;
-    return false;
-  }
+function showDashboard() {
+  loading.hidden = true;
+  gate.hidden = true;
+  dashboard.hidden = false;
+  $("[data-admin-user]").textContent = auth.currentEmail() ? `Signed in as ${auth.currentEmail()}` : "";
 }
 
-
-async function initialiseAuth() {
+async function start() {
   try {
-    await loadRuntimeConfig();
-
-    const {
-      data: {
-        session,
-      },
-    } = await supabase.auth.getSession();
-
-    if (await verifyAdminSession(session)) {
-      showDashboard(session.user);
-      await renderAll();
-      return;
-    }
-
-    showGate();
-
+    await auth.initAuth();
   } catch (error) {
-    showGate();
-
-    setStatus(
-      "[data-login-error]",
-      error.message,
-      "error"
-    );
-  }
-}
-
-
-/* ============================================================
-   LOGIN
-============================================================ */
-
-document
-  .querySelector("[data-login-form]")
-  ?.addEventListener("submit", async (event) => {
-
-    event.preventDefault();
-
-    const form = event.currentTarget;
-
-    const email = String(
-      form.elements.email.value
-    ).trim();
-
-    const password = String(
-      form.elements.password.value
-    );
-
-    setStatus(
-      "[data-login-error]",
-      "Signing in…"
-    );
-
-    try {
-
-      const {
-        data,
-        error,
-      } = await supabase.auth.signInWithPassword({
-        email,
-        password,
-      });
-
-      if (error) {
-        throw error;
-      }
-
-      const valid = await verifyAdminSession(
-        data.session
-      );
-
-      if (!valid) {
-        await supabase.auth.signOut();
-
-        throw new Error(
-          "This account is not authorized as a PeaceMagents administrator."
-        );
-      }
-
-      setStatus(
-        "[data-login-error]",
-        ""
-      );
-
-      showDashboard(data.user);
-
-      form.reset();
-
-      await renderAll();
-
-    } catch (error) {
-
-      accessToken = null;
-
-      setStatus(
-        "[data-login-error]",
-        error.message || "Unable to sign in.",
-        "error"
-      );
-    }
-  });
-
-
-/* ============================================================
-   SIGN OUT
-============================================================ */
-
-document
-  .querySelector("[data-admin-signout]")
-  ?.addEventListener("click", async () => {
-
-    try {
-      await supabase.auth.signOut();
-    } finally {
-      accessToken = null;
-      showGate();
-    }
-  });
-
-
-/* ============================================================
-   AUTH STATE
-============================================================ */
-
-async function attachAuthListener() {
-
-  supabase.auth.onAuthStateChange(
-    async (_event, session) => {
-
-      if (!session) {
-        accessToken = null;
-        showGate();
-        return;
-      }
-
-      const valid = await verifyAdminSession(session);
-
-      if (!valid) {
-        await supabase.auth.signOut();
-        return;
-      }
-
-      showDashboard(session.user);
-      await renderAll();
-    }
-  );
-}
-
-
-/* ============================================================
-   TABS
-============================================================ */
-
-document
-  .querySelectorAll("[data-admin-tab]")
-  .forEach((tab) => {
-
-    tab.addEventListener("click", () => {
-
-      document
-        .querySelectorAll("[data-admin-tab]")
-        .forEach((item) => {
-          item.classList.remove("active");
-        });
-
-      document
-        .querySelectorAll("[data-admin-panel]")
-        .forEach((panel) => {
-          panel.classList.remove("active");
-        });
-
-      tab.classList.add("active");
-
-      const panel = document.querySelector(
-        `[data-admin-panel="${tab.dataset.adminTab}"]`
-      );
-
-      panel?.classList.add("active");
-    });
-
-  });
-
-
-/* ============================================================
-   INVENTORY
-============================================================ */
-
-async function loadProducts() {
-
-  const result = await api(
-    "/api/admin/products"
-  );
-
-  products = Array.isArray(result.products)
-    ? result.products
-    : [];
-
-  return products;
-}
-
-
-function renderInventory() {
-
-  const tbody = document.querySelector(
-    "[data-inventory-body]"
-  );
-
-  if (!tbody) return;
-
-  if (!products.length) {
-
-    tbody.innerHTML = `
-      <tr>
-        <td
-          colspan="5"
-          style="color:var(--ink-soft);"
-        >
-          No products found.
-        </td>
-      </tr>
-    `;
-
+    showGate(error.message);
     return;
   }
 
-  tbody.innerHTML = products
-    .map((product) => {
-
-      const stock = Number(
-        product.stock ?? 0
-      );
-
-      let pill = `
-        <span class="pill pill--ok">
-          ${stock} in stock
-        </span>
-      `;
-
-      if (stock === 0) {
-
-        pill = `
-          <span class="pill pill--out">
-            Sold out
-          </span>
-        `;
-
-      } else if (stock <= LOW_STOCK_THRESHOLD) {
-
-        pill = `
-          <span class="pill pill--low">
-            ${stock} left
-          </span>
-        `;
-      }
-
-      return `
-        <tr>
-
-          <td>
-            <strong>
-              ${escapeHtml(product.name)}
-            </strong>
-
-            <br>
-
-            <span
-              style="
-                color:var(--ink-soft);
-                font-size:0.8em;
-              "
-            >
-              ${escapeHtml(
-                product.slug || product.id || ""
-              )}
-            </span>
-          </td>
-
-          <td>
-            ${escapeHtml(
-              product.category || "—"
-            )}
-          </td>
-
-          <td>
-            $${(
-              Number(product.price_cents || 0) / 100
-            ).toFixed(2)}
-          </td>
-
-          <td>${pill}</td>
-
-          <td>
-
-            <button
-              type="button"
-              data-stock-minus="${escapeHtml(
-                product.id
-              )}"
-            >
-              −1
-            </button>
-
-            <button
-              type="button"
-              data-stock-plus="${escapeHtml(
-                product.id
-              )}"
-            >
-              +1
-            </button>
-
-            <button
-              type="button"
-              data-edit-product="${escapeHtml(
-                product.id
-              )}"
-            >
-              Edit
-            </button>
-
-            <button
-              type="button"
-              data-toggle-publish="${escapeHtml(
-                product.id
-              )}"
-              data-active="${product.active ? "true" : "false"}"
-            >
-              ${product.active ? "Unpublish" : "Publish"}
-            </button>
-
-          </td>
-
-        </tr>
-      `;
-
-    })
-    .join("");
-
-
-  tbody
-    .querySelectorAll("[data-stock-plus]")
-    .forEach((button) => {
-
-      button.addEventListener(
-        "click",
-        async () => {
-
-          try {
-
-            await api(
-              "/api/admin/inventory",
-              {
-                method: "POST",
-                body: JSON.stringify({
-                  productId:
-                    button.dataset.stockPlus,
-                  quantity: 1,
-                  reason: "restock",
-                }),
-              }
-            );
-
-            await refreshProducts();
-
-          } catch (error) {
-
-            alert(error.message);
-
-          }
-
-        }
-      );
-
-    });
-
-
-  tbody
-    .querySelectorAll("[data-stock-minus]")
-    .forEach((button) => {
-
-      button.addEventListener(
-        "click",
-        async () => {
-
-          try {
-
-            await api(
-              "/api/admin/inventory",
-              {
-                method: "POST",
-                body: JSON.stringify({
-                  productId:
-                    button.dataset.stockMinus,
-                  quantity: -1,
-                  reason: "adjustment",
-                }),
-              }
-            );
-
-            await refreshProducts();
-
-          } catch (error) {
-
-            alert(error.message);
-
-          }
-
-        }
-      );
-
-    });
-
-
-  tbody
-    .querySelectorAll("[data-edit-product]")
-    .forEach((button) => {
-
-      button.addEventListener("click", () => {
-        startEditProduct(button.dataset.editProduct);
-      });
-
-    });
-
-
-  tbody
-    .querySelectorAll("[data-toggle-publish]")
-    .forEach((button) => {
-
-      button.addEventListener("click", async () => {
-
-        const productId = button.dataset.togglePublish;
-        const currentlyActive = button.dataset.active === "true";
-
-        try {
-
-          await api("/api/admin/products", {
-            method: "PATCH",
-            body: JSON.stringify({
-              id: productId,
-              active: !currentlyActive,
-            }),
-          });
-
-          await refreshProducts();
-
-        } catch (error) {
-
-          alert(error.message);
-
-        }
-
-      });
-
-    });
-
-}
-
-
-/* ============================================================
-   PRODUCT SELECT
-============================================================ */
-
-function populateProductSelect() {
-
-  const select = document.querySelector(
-    "[data-restock-product]"
-  );
-
-  if (!select) return;
-
-  const current = select.value;
-
-  select.innerHTML = products
-    .map(
-      (product) => `
-        <option value="${escapeHtml(product.id)}">
-          ${escapeHtml(product.name)}
-          —
-          ${Number(product.stock ?? 0)} in stock
-        </option>
-      `
-    )
-    .join("");
-
-  if (current) {
-    select.value = current;
+  if (!(await auth.getAccessToken())) {
+    showGate();
+    return;
+  }
+
+  try {
+    await api("/api/admin/session");
+    showDashboard();
+    await loadEverything();
+  } catch (error) {
+    if (!gate.hidden) return;
+    showDashboard();
+    toast(error.message);
   }
 }
 
+$("[data-login-form]")?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const email = form.elements.email.value.trim();
+  const password = form.elements.password.value;
+
+  if (!email || !password) {
+    setStatus("[data-login-status]", "Enter your email and password.", "error");
+    return;
+  }
+
+  setStatus("[data-login-status]", "Signing in…");
+
+  try {
+    await auth.signIn(email, password);
+    await api("/api/admin/session"); // must also be an admin, checked server-side
+    form.reset();
+    setStatus("[data-login-status]", "");
+    showDashboard();
+    await loadEverything();
+  } catch (error) {
+    await auth.signOut();
+    showGate(
+      /admin access/i.test(error.message)
+        ? "This account isn't a PeaceMagents admin."
+        : error.message || "Unable to sign in."
+    );
+  }
+});
+
+$("[data-admin-signout]")?.addEventListener("click", async () => {
+  const done = auth.signOut(); // the local session is cleared at once
+  showGate();
+  await done;
+});
 
 /* ============================================================
-   RESTOCK
+   THEME + TABS
 ============================================================ */
+const themeToggle = $("[data-theme-toggle]");
 
-document
-  .querySelector("[data-restock-form]")
-  ?.addEventListener("submit", async (event) => {
+function reflectTheme() {
+  themeToggle?.setAttribute("aria-pressed", String(document.documentElement.dataset.theme === "dark"));
+}
 
-    event.preventDefault();
+themeToggle?.addEventListener("click", () => {
+  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  try {
+    localStorage.setItem("peacemagents-theme", next);
+  } catch {
+    /* not persisted */
+  }
+  reflectTheme();
+});
 
-    const form = event.currentTarget;
+reflectTheme();
 
-    const productId =
-      form.elements.product.value;
+const tabs = $$("[data-admin-tab]");
 
-    const quantity = Number(
-      form.elements.quantity.value
-    );
+function showTab(name) {
+  tabs.forEach((tab) => {
+    const on = tab.dataset.adminTab === name;
+    tab.setAttribute("aria-selected", String(on));
+    tab.tabIndex = on ? 0 : -1;
+  });
+  $$("[data-admin-panel]").forEach((panel) => (panel.hidden = panel.dataset.adminPanel !== name));
+  if (name !== "scan") stopCamera();
+}
 
-    if (
-      !productId ||
-      !Number.isInteger(quantity) ||
-      quantity <= 0
-    ) {
+tabs.forEach((tab, index) => {
+  tab.addEventListener("click", () => showTab(tab.dataset.adminTab));
+  tab.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+    const next = tabs[(index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length];
+    next.focus();
+    showTab(next.dataset.adminTab);
+  });
+});
 
+/* ============================================================
+   DATA
+============================================================ */
+async function loadProducts() {
+  const result = await api("/api/admin/products");
+  products = Array.isArray(result.products) ? result.products : [];
+}
+
+async function loadLedger() {
+  const result = await api("/api/admin/inventory");
+  movements = result.movements || [];
+  summary = new Map((result.summary || []).map((row) => [row.productId, row]));
+}
+
+async function refreshStock() {
+  await Promise.all([loadProducts(), loadLedger()]);
+  renderStats();
+  renderInventory();
+  renderLedger();
+}
+
+async function loadEverything() {
+  const results = await Promise.allSettled([refreshStock(), renderOrders(), renderEnquiries()]);
+  const failed = results.find((result) => result.status === "rejected");
+  if (failed) toast(failed.reason?.message || "Some data couldn't be loaded.");
+}
+
+/* ============================================================
+   STATS — how much is in, how much is out
+============================================================ */
+function renderStats() {
+  const active = products;
+  const onHand = active.reduce((sum, p) => sum + Number(p.stock || 0), 0);
+  const reserved = active.reduce((sum, p) => sum + Number(p.reserved_stock || 0), 0);
+  const out = [...summary.values()].reduce((sum, row) => sum + row.unitsOut, 0);
+  const online = [...summary.values()].reduce((sum, row) => sum + row.unitsSoldOnline, 0);
+  const low = active.filter((p) => p.active && Number(p.stock || 0) <= LOW_STOCK_THRESHOLD).length;
+
+  $('[data-stat="onhand"]').textContent = String(onHand);
+  $('[data-stat="reserved"]').textContent = String(reserved);
+  $('[data-stat="out"]').textContent = String(out);
+  $('[data-stat="out-note"]').textContent = `${online} sold online, ${out - online} other`;
+  $('[data-stat="low"]').textContent = String(low);
+}
+
+/* ============================================================
+   STOCK TABLE
+============================================================ */
+let inventorySearch = "";
+
+function stockPill(product) {
+  const stock = Number(product.stock || 0);
+  if (stock === 0) return `<span class="pill pill--out">Sold out</span>`;
+  if (stock <= LOW_STOCK_THRESHOLD) return `<span class="pill pill--low">${stock}</span>`;
+  return `<span class="pill pill--ok">${stock}</span>`;
+}
+
+function renderInventory() {
+  const tbody = $("[data-inventory-body]");
+  if (!tbody) return;
+
+  const visible = products.filter((p) =>
+    `${p.name} ${p.category || ""} ${(p.barcodes || []).map((b) => b.barcode).join(" ")}`
+      .toLowerCase()
+      .includes(inventorySearch)
+  );
+
+  if (!visible.length) {
+    tbody.innerHTML = `<tr><td colspan="7" class="muted">${
+      products.length ? "No product matches that." : "No products yet. Scan a barcode or add a product to begin."
+    }</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = visible
+    .map((product) => {
+      const totals = summary.get(product.id) || { unitsIn: 0, unitsOut: 0 };
+      const image = safeImage(product.image_url);
+      const codes = (product.barcodes || []).length;
+
+      return `
+      <tr data-product-row="${esc(product.id)}">
+        <td data-label="Product">
+          <div class="cell-product">
+            <span class="thumb">${image ? `<img src="${esc(image)}" alt="" loading="lazy" />` : ""}</span>
+            <span>
+              <strong>${esc(product.name)}</strong>
+              <small>${esc(product.category || "No category")}, ${codes ? `${codes} barcode${codes === 1 ? "" : "s"}` : "no barcode"}${
+        product.active ? "" : `, <em>hidden from shop</em>`
+      }</small>
+            </span>
+          </div>
+        </td>
+        <td class="num" data-label="Price">${usd(product.price_cents)}</td>
+        <td class="num" data-label="In stock">${stockPill(product)}</td>
+        <td class="num" data-label="Held">${Number(product.reserved_stock || 0)}</td>
+        <td class="num" data-label="Came in">${totals.unitsIn}</td>
+        <td class="num" data-label="Went out">${totals.unitsOut}</td>
+        <td data-label="Actions">
+          <div class="row-actions">
+            <button type="button" data-adjust="-1" aria-label="Take one ${esc(product.name)} out of stock">−1</button>
+            <button type="button" data-adjust="1" aria-label="Add one ${esc(product.name)} to stock">+1</button>
+            <button type="button" data-edit>Edit</button>
+            <button type="button" data-publish>${product.active ? "Hide" : "Show"}</button>
+          </div>
+        </td>
+      </tr>`;
+    })
+    .join("");
+}
+
+$("[data-inventory-search]")?.addEventListener("input", (event) => {
+  inventorySearch = event.target.value.trim().toLowerCase();
+  renderInventory();
+});
+
+$("[data-inventory-body]")?.addEventListener("click", async (event) => {
+  const button = event.target.closest("button");
+  const row = event.target.closest("[data-product-row]");
+  if (!button || !row) return;
+
+  const product = products.find((item) => item.id === row.dataset.productRow);
+  if (!product) return;
+
+  if (button.hasAttribute("data-edit")) {
+    startEditProduct(product);
+    return;
+  }
+
+  button.disabled = true;
+
+  try {
+    if (button.dataset.adjust) {
+      const delta = Number(button.dataset.adjust);
+      await api("/api/admin/inventory", {
+        method: "POST",
+        body: JSON.stringify({ productId: product.id, quantity: delta, reason: delta > 0 ? "restock" : "adjustment" }),
+      });
+      setStatus("[data-inventory-status]", `${product.name}: ${delta > 0 ? "added 1" : "took 1 out"}.`, "success");
+    } else if (button.hasAttribute("data-publish")) {
+      await api("/api/admin/products", {
+        method: "PATCH",
+        body: JSON.stringify({ id: product.id, active: !product.active }),
+      });
       setStatus(
-        "[data-restock-status]",
-        "Enter a valid quantity.",
+        "[data-inventory-status]",
+        `${product.name} is now ${product.active ? "hidden from" : "showing in"} the shop.`,
+        "success"
+      );
+    }
+
+    await refreshStock();
+  } catch (error) {
+    setStatus("[data-inventory-status]", error.message, "error");
+    button.disabled = false;
+  }
+});
+
+/* ============================================================
+   LEDGER — in and out
+============================================================ */
+let ledgerFilter = "all";
+
+function renderLedger() {
+  const tbody = $("[data-ledger-body]");
+  if (!tbody) return;
+
+  const visible = movements.filter(
+    (m) => ledgerFilter === "all" || (ledgerFilter === "in" ? m.delta > 0 : m.delta < 0)
+  );
+
+  if (!visible.length) {
+    tbody.innerHTML = `<tr><td colspan="5" class="muted">No stock has ${
+      ledgerFilter === "out" ? "gone out" : ledgerFilter === "in" ? "come in" : "moved"
+    } yet.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = visible
+    .map(
+      (m) => `
+      <tr>
+        <td data-label="When">${esc(when(m.createdAt))}</td>
+        <td data-label="Product"><strong>${esc(m.productName)}</strong>${m.size ? ` <small>${esc(m.size)}</small>` : ""}</td>
+        <td class="num" data-label="Change"><span class="delta delta--${m.delta > 0 ? "in" : "out"}">${m.delta > 0 ? "+" : "−"}${Math.abs(m.delta)}</span></td>
+        <td data-label="Why">${esc(REASON_LABELS[m.reason] || m.reason)}${m.barcode ? ` <small>scanned</small>` : ""}</td>
+        <td class="num" data-label="Stock after">${m.stockAfter}</td>
+      </tr>`
+    )
+    .join("");
+}
+
+function wireSegmented(attribute, onChange) {
+  $$(`[${attribute}]`).forEach((button) =>
+    button.addEventListener("click", () => {
+      $$(`[${attribute}]`).forEach((other) => other.setAttribute("aria-pressed", String(other === button)));
+      onChange(button.getAttribute(attribute));
+    })
+  );
+}
+
+wireSegmented("data-ledger-filter", (value) => {
+  ledgerFilter = value;
+  renderLedger();
+});
+
+/* ============================================================
+   SCAN — camera, photo or typed number
+============================================================ */
+let scanMode = "in";
+let camera = null;
+let scanBusy = false;
+const scanResult = $("[data-scan-result]");
+const scanLog = $("[data-scan-log]");
+const video = $("[data-scan-video]");
+
+wireSegmented("data-scan-mode", (value) => {
+  scanMode = value;
+  const current = scanResult.querySelector("[data-scan-code]")?.dataset.scanCode;
+  if (current) handleCode(current, true);
+});
+
+function stopCamera() {
+  camera?.stop();
+  camera = null;
+  $("[data-viewfinder]")?.classList.remove("is-live");
+  const idle = $("[data-scan-idle]");
+  if (idle) idle.hidden = false;
+  const stop = $("[data-scan-stop]");
+  if (stop) stop.hidden = true;
+}
+
+$("[data-scan-start]")?.addEventListener("click", async () => {
+  setStatus("[data-scan-status]", "Opening the camera…");
+
+  try {
+    camera = await startCamera(video, (code) => handleCode(code));
+    $("[data-viewfinder]").classList.add("is-live");
+    $("[data-scan-idle]").hidden = true;
+    $("[data-scan-stop]").hidden = false;
+    setStatus("[data-scan-status]", "Camera on. Hold the barcode inside the frame.");
+  } catch (error) {
+    setStatus("[data-scan-status]", error.message, "error");
+  }
+});
+
+$("[data-scan-stop]")?.addEventListener("click", () => {
+  stopCamera();
+  setStatus("[data-scan-status]", "");
+});
+
+$("[data-scan-photo]")?.addEventListener("change", async (event) => {
+  const file = event.target.files?.[0];
+  event.target.value = "";
+  if (!file) return;
+
+  setStatus("[data-scan-status]", "Reading the barcode from your photo…");
+
+  try {
+    const code = await readFromPhoto(file);
+
+    if (!code) {
+      setStatus(
+        "[data-scan-status]",
+        "No barcode found in that photo. Fill the frame with the barcode, keep it flat and well lit, or type the number.",
         "error"
       );
-
       return;
     }
 
+    handleCode(code);
+  } catch (error) {
+    setStatus("[data-scan-status]", error.message || "That photo couldn't be read.", "error");
+  }
+});
+
+$("[data-scan-manual]")?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const input = event.currentTarget.elements.code;
+  const code = input.value.trim();
+
+  if (!/^[A-Za-z0-9._/+%$ -]{4,64}$/.test(code)) {
+    setStatus("[data-scan-status]", "Type the full number printed under the barcode (at least 4 characters).", "error");
+    input.focus();
+    return;
+  }
+
+  input.value = "";
+  handleCode(code);
+});
+
+async function handleCode(rawCode, quiet = false) {
+  const code = String(rawCode).trim();
+  if (scanBusy || !code) return;
+
+  if (!/^[A-Za-z0-9._/+%$ -]{4,64}$/.test(code)) {
+    setStatus("[data-scan-status]", "That code can't be used as a product barcode.", "error");
+    return;
+  }
+
+  scanBusy = true;
+  camera?.pause();
+  if (!quiet) setStatus("[data-scan-status]", `Read ${code}. Looking it up…`);
+  if (!quiet && navigator.vibrate) navigator.vibrate(40);
+
+  try {
+    const result = await api(`/api/admin/products?barcode=${encodeURIComponent(code)}`);
+    if (result.found) renderKnown(code, result.product, result.size);
+    else renderUnknown(code);
+    if (!quiet) setStatus("[data-scan-status]", "");
+    if (window.innerWidth < 900) scanResult.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  } catch (error) {
+    setStatus("[data-scan-status]", error.message, "error");
+    camera?.resume();
+  } finally {
+    scanBusy = false;
+  }
+}
+
+function renderKnown(code, product, size) {
+  const coming = scanMode === "in";
+  const reasons = coming ? IN_REASONS : OUT_REASONS;
+  const free = Number(product.stock || 0) - Number(product.reserved_stock || 0);
+  const image = safeImage(product.image_url);
+  const blocked = !coming && free <= 0;
+
+  scanResult.innerHTML = `
+    <form class="found" data-scan-code="${esc(code)}" data-scan-confirm novalidate>
+      <div class="found__head">
+        <span class="thumb thumb--lg">${image ? `<img src="${esc(image)}" alt="" />` : ""}</span>
+        <div>
+          <h2>${esc(product.name)}</h2>
+          <p class="muted">${size ? `Size ${esc(size)}, ` : ""}barcode ${esc(code)}</p>
+          <p><strong>${Number(product.stock || 0)}</strong> in stock${
+    product.reserved_stock ? `, ${Number(product.reserved_stock)} held for unpaid online orders` : ""
+  }</p>
+        </div>
+      </div>
+      <div class="form__row">
+        <div class="field">
+          <label for="scan-qty">${coming ? "How many came in?" : "How many are going out?"}</label>
+          <div class="stepper stepper--wide">
+            <button type="button" data-qty-step="-1" aria-label="One fewer">−</button>
+            <input id="scan-qty" name="quantity" type="number" inputmode="numeric" min="1" ${
+              coming ? 'max="10000"' : `max="${Math.max(free, 1)}"`
+            } step="1" value="1" required />
+            <button type="button" data-qty-step="1" aria-label="One more">+</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="scan-reason">Why?</label>
+          <select id="scan-reason" name="reason">
+            ${reasons.map((reason) => `<option value="${reason}">${esc(REASON_LABELS[reason])}</option>`).join("")}
+          </select>
+        </div>
+      </div>
+      ${blocked ? `<p class="form-status form-status--error">Nothing is free to take out: every unit is sold out or held for an online order.</p>` : ""}
+      <div class="actions">
+        <button type="submit" class="btn btn--solid" ${blocked ? "disabled" : ""}>${coming ? "Add to stock" : "Take out of stock"}</button>
+        <button type="button" class="btn btn--ghost" data-scan-dismiss>Scan something else</button>
+      </div>
+      <p class="form-status" data-confirm-status role="status" aria-live="polite"></p>
+    </form>`;
+
+  $("#scan-qty", scanResult)?.select();
+}
+
+function renderUnknown(code) {
+  scanResult.innerHTML = `
+    <div class="found" data-scan-code="${esc(code)}">
+      <h2>New barcode</h2>
+      <p class="muted">${esc(code)} isn't linked to a product yet.</p>
+      <div class="actions">
+        <button type="button" class="btn btn--solid" data-scan-create>Add as a new product</button>
+        <button type="button" class="btn btn--ghost" data-scan-dismiss>Scan something else</button>
+      </div>
+      ${
+        products.length
+          ? `<form class="link" data-scan-link novalidate>
+              <h3>Or link it to a product you already have</h3>
+              <div class="form__row">
+                <div class="field">
+                  <label for="link-product">Product</label>
+                  <select id="link-product" name="product">
+                    ${products.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="link-size">Size on this label <span class="optional">optional</span></label>
+                  <select id="link-size" name="size"></select>
+                </div>
+              </div>
+              <button type="submit" class="btn btn--ghost">Link barcode</button>
+              <p class="form-status" data-link-status role="status" aria-live="polite"></p>
+            </form>`
+          : ""
+      }
+    </div>`;
+
+  fillLinkSizes();
+}
+
+function fillLinkSizes() {
+  const select = $("#link-size", scanResult);
+  const product = products.find((p) => p.id === $("#link-product", scanResult)?.value);
+  if (!select || !product) return;
+  select.innerHTML =
+    `<option value="">Any size</option>` +
+    (product.sizes || []).map((size) => `<option value="${esc(size)}">${esc(size)}</option>`).join("");
+}
+
+function clearScanResult() {
+  scanResult.innerHTML = `
+    <div class="scan__empty">
+      <h2>Ready for the next one</h2>
+      <p>Scan a barcode, take a photo of it, or type its number.</p>
+    </div>`;
+  camera?.resume();
+}
+
+function logScan(text, kind) {
+  if (scanLog.querySelector(".muted")) scanLog.innerHTML = "";
+  const item = document.createElement("li");
+  item.innerHTML = `<span class="delta delta--${kind}">${kind === "in" ? "In" : kind === "out" ? "Out" : "New"}</span> ${esc(
+    text
+  )} <small>${esc(new Date().toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }))}</small>`;
+  scanLog.prepend(item);
+}
+
+scanResult?.addEventListener("change", (event) => {
+  if (event.target.id === "link-product") fillLinkSizes();
+});
+
+scanResult?.addEventListener("click", (event) => {
+  const step = event.target.closest("[data-qty-step]");
+
+  if (step) {
+    const input = $("#scan-qty", scanResult);
+    const max = Number(input.max) || 10000;
+    input.value = String(Math.min(Math.max((Number(input.value) || 1) + Number(step.dataset.qtyStep), 1), max));
+    return;
+  }
+
+  if (event.target.closest("[data-scan-dismiss]")) {
+    clearScanResult();
+    return;
+  }
+
+  if (event.target.closest("[data-scan-create]")) {
+    const code = scanResult.querySelector("[data-scan-code]").dataset.scanCode;
+    resetProductForm();
+    $("[data-product-form]").elements.barcode.value = code;
+    showTab("product");
+    $("#p-name").focus();
+    setStatus("[data-product-status]", `Barcode ${code} will be linked to this product.`);
+  }
+});
+
+scanResult?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.target;
+  const code = form.closest("[data-scan-code]")?.dataset.scanCode;
+
+  /* ---- link an unknown barcode to an existing product ---- */
+  if (form.matches("[data-scan-link]")) {
     try {
-
-      const result = await api(
-        "/api/admin/inventory",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            productId,
-            quantity,
-            reason: "restock",
-          }),
-        }
-      );
-
-      setStatus(
-        "[data-restock-status]",
-        result.message ||
-          `Logged +${quantity} units.`,
-        "success"
-      );
-
-      form.reset();
-
-      await refreshProducts();
-
+      await api("/api/admin/products", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "link-barcode",
+          barcode: code,
+          productId: form.elements.product.value,
+          size: form.elements.size.value || null,
+        }),
+      });
+      await loadProducts();
+      renderInventory();
+      await handleCode(code, true);
+      toast("Barcode linked.");
     } catch (error) {
-
-      setStatus(
-        "[data-restock-status]",
-        error.message,
-        "error"
-      );
-
+      setStatus("[data-link-status]", error.message, "error");
     }
+    return;
+  }
 
-  });
+  /* ---- confirm stock in / out ---- */
+  if (!form.matches("[data-scan-confirm]")) return;
 
+  const quantity = Number(form.elements.quantity.value);
+
+  if (!Number.isInteger(quantity) || quantity < 1) {
+    setStatus("[data-confirm-status]", "Enter a whole number of 1 or more.", "error");
+    return;
+  }
+
+  const coming = scanMode === "in";
+  const button = $("button[type=submit]", form);
+  button.disabled = true;
+
+  try {
+    const result = await api("/api/admin/inventory", {
+      method: "POST",
+      body: JSON.stringify({
+        barcode: code,
+        quantity: coming ? quantity : -quantity,
+        reason: form.elements.reason.value,
+      }),
+    });
+
+    const name = result.product?.name || "Product";
+    const message = `${coming ? "Added" : "Took out"} ${quantity} × ${name}. Now ${result.product?.stock} in stock.`;
+    logScan(message, coming ? "in" : "out");
+    setStatus("[data-scan-status]", message, "success");
+    clearScanResult();
+    await refreshStock();
+  } catch (error) {
+    setStatus("[data-confirm-status]", error.message, "error");
+    button.disabled = false;
+  }
+});
 
 /* ============================================================
-   NEW PRODUCT / EDIT PRODUCT
-   (One form serves both — editingProductId decides the mode.)
+   PRODUCT FORM — add, or edit (one form, editingProductId decides)
 ============================================================ */
+const productForm = $("[data-product-form]");
 
-function startEditProduct(productId) {
-
-  const product = products.find(
-    (item) => item.id === productId
-  );
-
+function renderLinkedBarcodes(product) {
+  const wrap = $("[data-linked-barcodes]");
+  const codes = product?.barcodes || [];
+  wrap.hidden = !product;
   if (!product) return;
 
-  editingProductId = productId;
+  wrap.innerHTML = `
+    <p class="linked__title">Barcodes linked to this product</p>
+    ${
+      codes.length
+        ? `<ul>${codes
+            .map(
+              (item) =>
+                `<li><span>${esc(item.barcode)}${item.size ? ` <small>size ${esc(item.size)}</small>` : ""}</span><button type="button" class="text-link" data-unlink="${esc(
+                  item.barcode
+                )}">Remove</button></li>`
+            )
+            .join("")}</ul>`
+        : `<p class="muted">None yet. Scan one on the Scan tab and link it to this product.</p>`
+    }`;
+}
 
-  const form = document.querySelector(
-    "[data-new-product-form]"
-  );
+function startEditProduct(product) {
+  editingProductId = product.id;
+  productForm.elements.name.value = product.name || "";
+  productForm.elements.price.value = (Number(product.price_cents || 0) / 100).toFixed(2);
+  productForm.elements.stock.value = product.stock ?? 0;
+  productForm.elements.stock.disabled = true; // stock only changes through the ledger
+  productForm.elements.category.value = product.category || "tees";
+  productForm.elements.tag.value = product.tag || "";
+  productForm.elements.sizes.value = (product.sizes || []).join(", ");
+  productForm.elements.image.value = product.image_url || "";
+  productForm.elements.description.value = product.description || "";
+  productForm.elements.allowDirectCheckout.checked = product.allow_direct_checkout !== false;
+  productForm.elements.active.checked = product.active !== false;
 
-  if (!form) return;
-
-  form.elements.name.value = product.name || "";
-  form.elements.price.value =
-    (Number(product.price_cents || 0) / 100).toFixed(2);
-  form.elements.stock.value = product.stock ?? 0;
-  form.elements.stock.disabled = true; // stock changes via +1/−1 only
-  form.elements.category.value = product.category || "";
-  form.elements.tag.value = product.tag || "";
-  form.elements.sizes.value =
-    (product.sizes || []).join(", ");
-  form.elements.image.value = product.image_url || "";
-  form.elements.description.value =
-    product.description || "";
-  form.elements.allowDirectCheckout.checked =
-    product.allow_direct_checkout !== false;
-  form.elements.active.checked =
-    product.active !== false;
-
-  const heading = document.querySelector(
-    "[data-new-product-heading]"
-  );
-  if (heading) heading.textContent = `Edit "${product.name}"`;
-
-  const submitButton = document.querySelector(
-    "[data-new-product-submit]"
-  );
-  if (submitButton) submitButton.textContent = "Save changes";
-
-  const cancelButton = document.querySelector(
-    "[data-cancel-edit]"
-  );
-  if (cancelButton) cancelButton.style.display = "inline-block";
-
-  document
-    .querySelector('[data-admin-tab="new-product"]')
-    ?.click();
-
-  form.scrollIntoView({ behavior: "smooth" });
+  $("[data-barcode-fields]").hidden = true;
+  renderLinkedBarcodes(product);
+  $("[data-product-heading]").textContent = `Edit ${product.name}`;
+  $("[data-product-submit]").textContent = "Save changes";
+  $("[data-product-cancel]").hidden = false;
+  $("#tab-product").textContent = "Edit product";
+  setStatus("[data-product-status]", "");
+  showTab("product");
+  $("#p-name").focus();
 }
 
 function resetProductForm() {
-
   editingProductId = null;
-
-  const form = document.querySelector(
-    "[data-new-product-form]"
-  );
-
-  if (form) {
-    form.reset();
-    form.elements.stock.disabled = false;
-  }
-
-  const heading = document.querySelector(
-    "[data-new-product-heading]"
-  );
-  if (heading) heading.textContent = "Add a new product";
-
-  const submitButton = document.querySelector(
-    "[data-new-product-submit]"
-  );
-  if (submitButton) submitButton.textContent = "Add product";
-
-  const cancelButton = document.querySelector(
-    "[data-cancel-edit]"
-  );
-  if (cancelButton) cancelButton.style.display = "none";
-
-  setStatus("[data-new-product-status]", "", "");
-  setStatus("[data-image-upload-status]", "", "");
+  productForm.reset();
+  productForm.elements.stock.disabled = false;
+  $("[data-barcode-fields]").hidden = false;
+  renderLinkedBarcodes(null);
+  $("[data-product-heading]").textContent = "Add a product";
+  $("[data-product-submit]").textContent = "Add product";
+  $("[data-product-cancel]").hidden = true;
+  $("#tab-product").textContent = "Add product";
+  setStatus("[data-product-status]", "");
+  setStatus("[data-image-status]", "");
 }
 
-document
-  .querySelector("[data-cancel-edit]")
-  ?.addEventListener("click", resetProductForm);
+$("[data-product-cancel]")?.addEventListener("click", () => {
+  resetProductForm();
+  showTab("inventory");
+});
 
+$("[data-linked-barcodes]")?.addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-unlink]");
+  if (!button) return;
 
-document
-  .querySelector("[data-image-file-field]")
-  ?.addEventListener("change", async (event) => {
+  try {
+    await api("/api/admin/products", {
+      method: "POST",
+      body: JSON.stringify({ action: "unlink-barcode", barcode: button.dataset.unlink }),
+    });
+    await loadProducts();
+    renderInventory();
+    renderLinkedBarcodes(products.find((p) => p.id === editingProductId));
+  } catch (error) {
+    setStatus("[data-product-status]", error.message, "error");
+  }
+});
 
-    const file = event.currentTarget.files?.[0];
+$("[data-image-file]")?.addEventListener("change", async (event) => {
+  const file = event.currentTarget.files?.[0];
+  if (!file) return;
 
-    if (!file) return;
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+    setStatus("[data-image-status]", "Use a JPEG, PNG or WebP photo.", "error");
+    return;
+  }
 
-    setStatus(
-      "[data-image-upload-status]",
-      "Uploading…",
-      ""
-    );
+  if (file.size > 5 * 1024 * 1024) {
+    setStatus("[data-image-status]", "That photo is over 5 MB. Choose a smaller one.", "error");
+    return;
+  }
 
-    try {
+  setStatus("[data-image-status]", "Uploading…");
 
-      const buffer = await file.arrayBuffer();
+  try {
+    const result = await api("/api/admin/upload-image", {
+      method: "POST",
+      headers: { "Content-Type": file.type },
+      body: await file.arrayBuffer(),
+    });
+    $("[data-image-path]").value = result.url;
+    setStatus("[data-image-status]", "Photo uploaded.", "success");
+  } catch (error) {
+    setStatus("[data-image-status]", error.message, "error");
+  }
+});
 
-      const response = await fetch(
-        "/api/admin/upload-image",
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            "Content-Type": file.type,
-          },
-          body: buffer,
-        }
-      );
+productForm?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const data = new FormData(productForm);
+  const name = String(data.get("name") || "").trim();
+  const price = Number(data.get("price"));
+  const stock = Number(productForm.elements.stock.value);
+  const barcode = String(data.get("barcode") || "").trim();
+  const editing = Boolean(editingProductId);
 
-      const result = await response.json();
+  if (!name) {
+    setStatus("[data-product-status]", "Give the product a name.", "error");
+    $("#p-name").focus();
+    return;
+  }
 
-      if (!response.ok || !result.ok) {
-        throw new Error(
-          result?.error || "Upload failed."
-        );
-      }
+  if (String(data.get("price")).trim() === "" || !Number.isFinite(price) || price < 0) {
+    setStatus("[data-product-status]", "Enter a price, like 15 or 15.50.", "error");
+    $("#p-price").focus();
+    return;
+  }
 
-      const pathField = document.querySelector(
-        "[data-image-path-field]"
-      );
+  if (!editing && (!Number.isInteger(stock) || stock < 0)) {
+    setStatus("[data-product-status]", "Units in stock must be a whole number, 0 or more.", "error");
+    $("#p-stock").focus();
+    return;
+  }
 
-      if (pathField) {
-        pathField.value = result.url;
-      }
+  if (barcode && !/^[A-Za-z0-9._/+%$ -]{4,64}$/.test(barcode)) {
+    setStatus("[data-product-status]", "That barcode doesn't look right. Use the number printed under the bars.", "error");
+    $("#p-barcode").focus();
+    return;
+  }
 
-      setStatus(
-        "[data-image-upload-status]",
-        "Image uploaded.",
-        "success"
-      );
+  const sizes = String(data.get("sizes") || "")
+    .split(",")
+    .map((size) => size.trim())
+    .filter(Boolean);
 
-    } catch (error) {
+  const payload = {
+    name,
+    priceCents: Math.round(price * 100),
+    category: data.get("category") || null,
+    tag: String(data.get("tag") || "").trim() || null,
+    sizes: sizes.length ? sizes : ["One size"],
+    image: String(data.get("image") || "").trim(),
+    description: String(data.get("description") || "").trim(),
+    allowDirectCheckout: data.get("allowDirectCheckout") === "on",
+    active: data.get("active") === "on",
+  };
 
-      setStatus(
-        "[data-image-upload-status]",
-        error.message,
-        "error"
-      );
+  const button = $("[data-product-submit]");
+  button.disabled = true;
 
-    }
+  try {
+    if (editing) {
+      await api("/api/admin/products", { method: "PATCH", body: JSON.stringify({ id: editingProductId, ...payload }) });
+      resetProductForm();
+      setStatus("[data-product-status]", `Saved changes to ${name}.`, "success");
+    } else {
+      const result = await api("/api/admin/products", {
+        method: "POST",
+        body: JSON.stringify({
+          ...payload,
+          stock,
+          barcode: barcode || undefined,
+          barcodeSize: String(data.get("barcodeSize") || "").trim() || undefined,
+        }),
+      });
 
-  });
-
-
-document
-  .querySelector("[data-new-product-form]")
-  ?.addEventListener("submit", async (event) => {
-
-    event.preventDefault();
-
-    const form = event.currentTarget;
-    const fd = new FormData(form);
-
-    const name = String(
-      fd.get("name") || ""
-    ).trim();
-
-    const price = Number(
-      fd.get("price")
-    );
-
-    const stock = Number(
-      fd.get("stock")
-    );
-
-    const sizes = String(
-      fd.get("sizes") || ""
-    )
-      .split(",")
-      .map((size) => size.trim())
-      .filter(Boolean);
-
-    const image = String(
-      fd.get("image") || ""
-    ).trim();
-
-    const active = fd.get("active") === "on";
-    const isEditing = Boolean(editingProductId);
-
-    if (
-      !name ||
-      !Number.isFinite(price) ||
-      price < 0 ||
-      !image ||
-      (!isEditing &&
-        (!Number.isInteger(stock) || stock < 0))
-    ) {
-
-      setStatus(
-        "[data-new-product-status]",
-        "Name, valid price and image are required.",
-        "error"
-      );
-
-      return;
-    }
-
-    const payload = {
-
-      name,
-
-      priceCents:
-        Math.round(price * 100),
-
-      category:
-        fd.get("category") || null,
-
-      tag:
-        fd.get("tag") || null,
-
-      sizes:
-        sizes.length
-          ? sizes
-          : ["One size"],
-
-      image,
-
-      description:
-        String(
-          fd.get("description") || ""
-        ).trim(),
-
-      allowDirectCheckout:
-        fd.get("allowDirectCheckout")
-        === "on",
-
-      active,
-
-    };
-
-    try {
-
-      if (isEditing) {
-
-        await api(
-          "/api/admin/products",
-          {
-            method: "PATCH",
-            body: JSON.stringify({
-              id: editingProductId,
-              ...payload,
-            }),
-          }
-        );
-
-        setStatus(
-          "[data-new-product-status]",
-          `Saved changes to "${name}".`,
-          "success"
-        );
-
-      } else {
-
-        const result = await api(
-          "/api/admin/products",
-          {
-            method: "POST",
-            body: JSON.stringify({
-              ...payload,
-              stock,
-            }),
-          }
-        );
-
-        setStatus(
-          "[data-new-product-status]",
-          result.message ||
-            `Added "${name}".`,
-          "success"
-        );
-
+      // New products are created visible; apply "Show in the shop" if it was unticked.
+      if (!payload.active && result.product?.id) {
+        await api("/api/admin/products", { method: "PATCH", body: JSON.stringify({ id: result.product.id, active: false }) });
       }
 
       resetProductForm();
-
-      await refreshProducts();
-
-    } catch (error) {
-
       setStatus(
-        "[data-new-product-status]",
-        error.message,
-        "error"
+        "[data-product-status]",
+        result.warning || `Added ${name} with ${stock} in stock${barcode ? " and linked its barcode" : ""}.`,
+        result.warning ? "error" : "success"
       );
-
+      if (barcode) logScan(`${name} created from barcode ${barcode}`, "new");
     }
 
-  });
-
+    await refreshStock();
+  } catch (error) {
+    setStatus("[data-product-status]", error.message, "error");
+  } finally {
+    button.disabled = false;
+  }
+});
 
 /* ============================================================
-   SALES
+   ORDERS
 ============================================================ */
+let orderFilter = "paid";
 
-async function renderSales() {
+const ORDER_STATUS = {
+  paid: ["Paid", "ok"],
+  fulfilled: ["Fulfilled", "ok"],
+  pending_payment: ["Awaiting payment", "low"],
+  cancelled: ["Cancelled", "out"],
+  payment_failed: ["Payment failed", "out"],
+};
 
-  const tbody = document.querySelector(
-    "[data-sales-body]"
-  );
-
+async function renderOrders(reload = true) {
+  const tbody = $("[data-orders-body]");
   if (!tbody) return;
 
   try {
-
-    const result = await api(
-      "/api/admin/orders"
-    );
-
-    const orders = result.orders || [];
-
-    if (!orders.length) {
-
-      tbody.innerHTML = `
-        <tr>
-          <td
-            colspan="5"
-            style="color:var(--ink-soft);"
-          >
-            No completed sales recorded yet.
-          </td>
-        </tr>
-      `;
-
-      return;
-    }
-
-    tbody.innerHTML = orders
-      .filter(
-        (order) =>
-          order.status === "paid"
-      )
-      .map(
-        (order) => `
-          <tr>
-
-            <td>
-              ${new Date(
-                order.created_at
-              ).toLocaleString()}
-            </td>
-
-            <td>
-              ${escapeHtml(
-                order.order_number
-              )}
-            </td>
-
-            <td>
-              ${Number(
-                order.item_count || 0
-              )}
-            </td>
-
-            <td>
-              $${(
-                Number(
-                  order.total_cents || 0
-                ) / 100
-              ).toFixed(2)}
-            </td>
-
-            <td>
-              Paynow
-            </td>
-
-          </tr>
-        `
-      )
-      .join("");
-
+    if (reload) orders = (await api("/api/admin/orders")).orders || [];
   } catch (error) {
-
-    tbody.innerHTML = `
-      <tr>
-        <td
-          colspan="5"
-          style="color:var(--ink-soft);"
-        >
-          ${escapeHtml(error.message)}
-        </td>
-      </tr>
-    `;
-
+    tbody.innerHTML = `<tr><td colspan="6" class="muted">${esc(error.message)}</td></tr>`;
+    throw error;
   }
+
+  const visible = orders.filter(
+    (order) =>
+      orderFilter === "all" ||
+      order.status === orderFilter ||
+      (orderFilter === "paid" && (order.status === "fulfilled" || order.needs_review))
+  );
+
+  if (!visible.length) {
+    tbody.innerHTML = `<tr><td colspan="6" class="muted">${
+      orderFilter === "paid" ? "No paid orders yet." : "No orders here."
+    }</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = visible
+    .map((order) => {
+      const [label, tone] = ORDER_STATUS[order.status] || [order.status, "out"];
+      const items = (order.items || [])
+        .map((item) => `${esc(item.name)}${item.size ? ` (${esc(item.size)})` : ""} × ${Number(item.quantity)}`)
+        .join("<br>");
+
+      return `
+      <tr>
+        <td data-label="When">${esc(when(order.created_at))}</td>
+        <td data-label="Order"><strong>${esc(order.order_number)}</strong></td>
+        <td data-label="Items">${items || "—"}</td>
+        <td data-label="Customer">${esc(order.customer_name || "—")}<br><small>${esc(order.customer_email || "")}${
+        order.customer_phone ? `<br>${esc(order.customer_phone)}` : ""
+      }</small></td>
+        <td class="num" data-label="Total">${usd(order.total_cents)}</td>
+        <td data-label="Status"><span class="pill pill--${tone}">${esc(label)}</span>${
+        order.needs_review
+          ? `<br><span class="pill pill--alert">Paid after cancel: refund or fulfil by hand</span>`
+          : ""
+      }</td>
+      </tr>`;
+    })
+    .join("");
 }
 
+wireSegmented("data-order-filter", (value) => {
+  orderFilter = value;
+  renderOrders(false);
+});
 
 /* ============================================================
    ENQUIRIES
 ============================================================ */
+const ENQUIRY_STATUSES = { open: "Open", contacted: "Contacted", sold: "Sold", closed: "Closed" };
+const CHANNELS = { whatsapp: "WhatsApp", email: "Email", phone: "Call" };
 
 async function renderEnquiries() {
-
-  const tbody = document.querySelector(
-    "[data-enquiries-body]"
-  );
-
+  const tbody = $("[data-enquiries-body]");
   if (!tbody) return;
 
+  let enquiries = [];
+
   try {
-
-    const result = await api(
-      "/api/admin/enquiries"
-    );
-
-    const enquiries =
-      result.enquiries || [];
-
-    if (!enquiries.length) {
-
-      tbody.innerHTML = `
-        <tr>
-          <td
-            colspan="5"
-            style="color:var(--ink-soft);"
-          >
-            No enquiries recorded yet.
-          </td>
-        </tr>
-      `;
-
-      return;
-    }
-
-    tbody.innerHTML = enquiries
-      .map(
-        (enquiry) => `
-          <tr>
-
-            <td>
-              ${new Date(
-                enquiry.created_at
-              ).toLocaleString()}
-            </td>
-
-            <td>
-              ${escapeHtml(
-                enquiry.product_name ||
-                enquiry.product_slug ||
-                "—"
-              )}
-            </td>
-
-            <td>
-              ${escapeHtml(
-                enquiry.channel || "—"
-              )}
-            </td>
-
-            <td>
-
-              ${
-                enquiry.status === "sold"
-                  ? `
-                    <span class="pill pill--sold">
-                      Sold
-                    </span>
-                  `
-                  : `
-                    <span class="pill pill--open">
-                      Open
-                    </span>
-                  `
-              }
-
-            </td>
-
-            <td>
-
-              ${
-                enquiry.status === "open"
-                  ? `
-                    <button
-                      type="button"
-                      data-mark-sold="${escapeHtml(
-                        enquiry.id
-                      )}"
-                    >
-                      Mark as sold
-                    </button>
-                  `
-                  : "—"
-              }
-
-            </td>
-
-          </tr>
-        `
-      )
-      .join("");
-
-
-    tbody
-      .querySelectorAll("[data-mark-sold]")
-      .forEach((button) => {
-
-        button.addEventListener(
-          "click",
-          async () => {
-
-            try {
-
-              await api(
-                "/api/admin/enquiries",
-                {
-                  method: "PATCH",
-                  body: JSON.stringify({
-                    id:
-                      button.dataset.markSold,
-                    status: "sold",
-                  }),
-                }
-              );
-
-              await refreshProducts();
-              await renderEnquiries();
-              await renderSales();
-
-            } catch (error) {
-
-              alert(error.message);
-
-            }
-
-          }
-        );
-
-      });
-
+    enquiries = (await api("/api/admin/enquiries")).enquiries || [];
   } catch (error) {
+    tbody.innerHTML = `<tr><td colspan="5" class="muted">${esc(error.message)}</td></tr>`;
+    throw error;
+  }
 
-    tbody.innerHTML = `
+  if (!enquiries.length) {
+    tbody.innerHTML = `<tr><td colspan="5" class="muted">No enquiries yet. They appear here when a shopper taps Enquire or sends the contact form.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = enquiries
+    .map(
+      (enquiry) => `
       <tr>
-        <td
-          colspan="5"
-          style="color:var(--ink-soft);"
-        >
-          ${escapeHtml(error.message)}
+        <td data-label="When">${esc(when(enquiry.created_at))}</td>
+        <td data-label="About"><strong>${esc(enquiry.product_name)}</strong>${
+        enquiry.message ? `<br><small>${esc(enquiry.message)}</small>` : ""
+      }</td>
+        <td data-label="From">${esc(enquiry.customer_name || "Not given")}${
+        enquiry.customer_contact ? `<br><small>${esc(enquiry.customer_contact)}</small>` : ""
+      }</td>
+        <td data-label="Channel">${esc(CHANNELS[enquiry.channel] || enquiry.channel)}</td>
+        <td data-label="Status">
+          <select data-enquiry-status="${esc(enquiry.id)}" aria-label="Status of enquiry about ${esc(enquiry.product_name)}">
+            ${Object.entries(ENQUIRY_STATUSES)
+              .map(([value, label]) => `<option value="${value}" ${value === enquiry.status ? "selected" : ""}>${label}</option>`)
+              .join("")}
+          </select>
         </td>
-      </tr>
-    `;
-
-  }
-
+      </tr>`
+    )
+    .join("");
 }
 
-
-/* ============================================================
-   REFRESH
-============================================================ */
-
-async function refreshProducts() {
-
-  await loadProducts();
-
-  renderInventory();
-  populateProductSelect();
-
-}
-
-
-async function renderAll() {
-
-  await refreshProducts();
-
-  await renderSales();
-
-  await renderEnquiries();
-
-}
-
-
-/* ============================================================
-   BOOT
-============================================================ */
-
-(async function boot() {
+$("[data-enquiries-body]")?.addEventListener("change", async (event) => {
+  const select = event.target.closest("[data-enquiry-status]");
+  if (!select) return;
 
   try {
-
-    await loadRuntimeConfig();
-
-    await initialiseAuth();
-
-    if (supabase) {
-      await attachAuthListener();
-    }
-
+    await api("/api/admin/enquiries", {
+      method: "PATCH",
+      body: JSON.stringify({ id: select.dataset.enquiryStatus, status: select.value }),
+    });
+    toast(`Enquiry marked ${ENQUIRY_STATUSES[select.value].toLowerCase()}.`);
   } catch (error) {
-
-    showGate();
-
-    setStatus(
-      "[data-login-error]",
-      error.message,
-      "error"
-    );
-
+    toast(error.message);
+    renderEnquiries().catch(() => {});
   }
+});
 
-})();
+window.addEventListener("pagehide", stopCamera);
+
+start();

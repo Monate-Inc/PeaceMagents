@@ -2,292 +2,248 @@
 <html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>PeaceMagents — Calm Rebels, Everywhere</title>
-<meta name="description" content="PeaceMagents streetwear — shop the full drop, add to bag for a fast checkout, or enquire to message the seller directly." />
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;900&family=Fraunces:ital,opsz@1,9..144&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>PeaceMagents — Calm rebels. Everywhere.</title>
+<meta name="description" content="PeaceMagents streetwear from Harare. Shop the collection, add to bag and pay with Paynow, or message the seller first." />
+<meta name="color-scheme" content="light dark" />
+<meta property="og:title" content="PeaceMagents — Calm rebels. Everywhere." />
+<meta property="og:description" content="Streetwear from Harare, worn wherever you are." />
+<meta property="og:image" content="assets/campaign/campaign-poster.jpg" />
+<script src="js/theme-init.js"></script>
+<link rel="preload" as="font" type="font/woff2" href="assets/fonts/archivo-latin-wdth-normal.woff2" crossorigin />
+<link rel="preload" as="image" href="assets/campaign/campaign-poster.jpg" fetchpriority="high" />
 <link rel="stylesheet" href="css/styles.css" />
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%2316140f'/%3E%3Ctext x='50' y='68' font-size='58' text-anchor='middle' fill='%23f4f0e7' font-family='Arial'%3EP%3C/text%3E%3C/svg%3E" />
+<link rel="icon" href="favicon.ico" />
 </head>
-<body>
+<body data-tone="light">
 
-<a class="skip-link" href="#main">Skip to content</a>
+<a class="skip-link" href="#shop">Skip to the shop</a>
 
-<!-- UTILITY STRIP -->
-<div class="utility-strip">
-  <div class="utility-strip__track">
-    <span>WORLDWIDE SHIPPING</span>
-    <span>WHATSAPP ORDERS WELCOME</span>
-    <span>NEW DROPS WEEKLY</span>
-    <span>ONE MINDSET, NO BORDERS</span>
-    <span>WORLDWIDE SHIPPING</span>
-    <span>WHATSAPP ORDERS WELCOME</span>
-    <span>NEW DROPS WEEKLY</span>
-    <span>ONE MINDSET, NO BORDERS</span>
-  </div>
-</div>
+<header class="site-header" data-header data-tone="dark">
+  <a class="wordmark" href="#top" aria-label="PeaceMagents, back to top">PeaceMagents</a>
 
-<header class="site-header">
-  <div class="wrap site-header__inner">
-    <a class="wordmark" href="#top">PeaceMagents</a>
+  <nav class="site-nav" id="site-nav" data-nav aria-label="Main">
+    <a href="#shop">Shop</a>
+    <a href="#world">World</a>
+    <a href="#philosophy">Philosophy</a>
+    <a href="#contact">Contact</a>
+  </nav>
 
-    <nav class="nav" data-nav>
-      <a href="#shop">Shop</a>
-      <a href="#world">World</a>
-      <a href="#about">About</a>
-      <a href="#contact">Contact</a>
-    </nav>
-
-    <div class="site-header__tools">
-      <div class="header-links">
-        <a href="#" data-bag-link>Bag <span class="bag-count" data-bag-count>(0)</span></a>
-      </div>
-      <button class="theme-toggle" data-theme-toggle type="button" aria-pressed="false" aria-label="Switch between light and dark theme">
-        <span class="theme-toggle__track">
-          <span class="theme-toggle__thumb"></span>
-        </span>
-      </button>
-      <button class="nav-toggle" data-nav-toggle type="button" aria-expanded="false" aria-label="Open menu">
-        <span></span><span></span><span></span>
-      </button>
-    </div>
+  <div class="site-header__tools">
+    <button class="icon-btn" type="button" data-theme-toggle aria-pressed="false" aria-label="Dark theme">
+      <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.5 1.5M17.2 17.2l1.5 1.5M5.3 18.7l1.5-1.5M17.2 6.8l1.5-1.5"/></svg>
+      <svg class="icon-moon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.2A8.2 8.2 0 0 1 9.8 4a8.2 8.2 0 1 0 10.2 10.2Z"/></svg>
+    </button>
+    <button class="bag-btn" type="button" data-bag-open aria-haspopup="dialog">
+      Bag <span class="bag-btn__count" data-bag-count>0</span>
+    </button>
+    <button class="icon-btn nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-controls="site-nav" aria-label="Menu">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 8h16M4 16h16"/></svg>
+    </button>
   </div>
 </header>
 
 <main id="main">
 
-  <!-- HERO CAROUSEL -->
-  <section class="hero-carousel" id="top" data-hero-carousel>
+  <!-- STAGE: one scroll, four photographs, three pieces you can buy -->
+  <section class="stage" id="top" data-stage data-tone="dark" aria-label="PeaceMagents campaign">
+    <div class="stage__pin">
 
-    <div class="hero-slide active" data-hero-slide>
-      <div class="hero-slide__image"><img src="assets/campaign/campaign-poster.jpg" alt="PeaceMagents campaign portrait — clothing brand" /></div>
-      <div class="hero-slide__scrim"></div>
-      <div class="hero-slide__content">
-        <p class="hero-slide__eyebrow">PeaceMagents / Clothing Brand</p>
-        <h1 class="hero-slide__title">Streetwear for<br>the calm rebels.</h1>
-        <p class="hero-slide__copy">Bold pieces, quiet confidence. Add to bag for a fast checkout, or enquire to talk it through on WhatsApp first — your call.</p>
-        <div class="hero__actions">
-          <a class="btn btn--primary" href="#shop">Shop the collection</a>
-          <a class="btn btn--outline" href="#world" style="color:#fff;border-color:rgba(255,255,255,0.6);">Enter the world</a>
+      <figure class="plate plate--hero" data-plate-hero>
+        <img src="assets/campaign/campaign-poster.jpg" alt="PeaceMagents campaign portrait: a figure in a black beanie and red-lensed glasses" fetchpriority="high" />
+      </figure>
+
+      <div class="stage__hero" data-stage-hero>
+        <h1 class="stage__title">
+          <span data-out>Calm rebels.</span>
+          <span data-out>Everywhere.</span>
+        </h1>
+        <p class="stage__line" data-out>Streetwear from Harare, worn wherever you are. Pay with Paynow or talk to us first.</p>
+        <div class="stage__actions" data-out>
+          <a class="btn btn--solid btn--split" href="#shop">Shop the collection
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+          </a>
+          <a class="text-link" href="#world">Enter the world</a>
         </div>
       </div>
-    </div>
 
-    <div class="hero-slide" data-hero-slide>
-      <div class="hero-slide__image"><img src="assets/hero/pool-drop.jpg" alt="A black PeaceMagents t-shirt floating on the surface of a swimming pool" /></div>
-      <div class="hero-slide__scrim"></div>
-      <div class="hero-slide__content">
-        <p class="hero-slide__eyebrow">New Drops</p>
-        <h1 class="hero-slide__title">Fresh graphics,<br>every few weeks.</h1>
-        <p class="hero-slide__copy">Mugshots, mascots, manifestos — the full back-print lineup just grew. See what's new.</p>
-        <div class="hero__actions">
-          <a class="btn btn--primary" href="#shop">Shop new arrivals</a>
-        </div>
-      </div>
-    </div>
+      <div class="stage__beats" data-stage-beats><!-- photographs and product cards render here --></div>
 
-    <div class="hero-slide" data-hero-slide>
-      <div class="hero-slide__image"><img src="assets/hero/rack-instore.jpg" alt="A rail of PeaceMagents t-shirts hanging in-store" loading="lazy" /></div>
-      <div class="hero-slide__scrim"></div>
-      <div class="hero-slide__content">
-        <p class="hero-slide__eyebrow">In Store &amp; Online</p>
-        <h1 class="hero-slide__title">Loud ideas.<br>Quiet energy.</h1>
-        <p class="hero-slide__copy">Minimal streetwear, bold meaning — made for anyone who carries their own peace wherever they go.</p>
-        <div class="hero__actions">
-          <a class="btn btn--primary" href="#about">Our story</a>
-        </div>
+      <div class="stage__outro" data-stage-outro aria-hidden="true">
+        <img src="assets/hero/pool-drop.jpg" alt="" loading="lazy" />
+        <p><span><span data-line>One mindset.</span></span><span><span data-line>No borders.</span></span></p>
       </div>
-    </div>
 
-    <div class="hero-carousel__nav" data-hero-dots></div>
-  </section>
-
-  <!-- PROMO STRIP -->
-  <section class="promo-strip">
-    <div class="wrap promo-strip__inner">
-      <div class="promo-item">
-        <span class="promo-item__icon">💬</span>
-        <div><strong>Order on WhatsApp</strong><span>Real person, real fast</span></div>
-      </div>
-      <div class="promo-item">
-        <span class="promo-item__icon">📍</span>
-        <div><strong>Pickup in Harare</strong><span>Skip the wait, collect direct</span></div>
-      </div>
-      <div class="promo-item">
-        <span class="promo-item__icon">🌍</span>
-        <div><strong>Ships Worldwide</strong><span>ZW · ZA · and beyond</span></div>
-      </div>
+      <ol class="stage__rail" data-stage-rail aria-hidden="true"></ol>
     </div>
-  </section>
-
-  <!-- MINDSET -->
-  <section class="mindset">
-    <div class="wrap mindset__inner">
-      <p class="eyebrow">The mindset</p>
-      <blockquote class="pull-quote">
-        Loud ideas. <em>Quiet energy.</em>
-      </blockquote>
-      <p class="mindset__copy">
-        PeaceMagents is for people who don't need to shout to be
-        heard. Minimal streetwear, bold meaning — made for anyone
-        who carries their own peace wherever they go.
-      </p>
-    </div>
-    <img class="mindset__image" src="assets/hero/rack-instore.jpg" alt="A rail of PeaceMagents t-shirts hanging in-store" loading="lazy" />
   </section>
 
   <!-- SHOP -->
-  <section class="shop" id="shop">
+  <section class="shop sheet" id="shop" data-tone="light">
     <div class="wrap">
-      <div class="section-head">
-        <p class="eyebrow">The full collection</p>
-        <h2>Latest drops.</h2>
-        <p class="section-head__lede">Add to bag for a fast checkout, or enquire if you'd rather ask first.</p>
+      <div class="shop__head">
+        <h2 class="display">The collection</h2>
+        <p class="shop__lede">Add to bag to pay now, or enquire if you would rather ask about sizing first.</p>
       </div>
 
-      <div class="category-filters" data-category-filters></div>
+      <div class="shop__tools">
+        <div class="filters" data-category-filters role="group" aria-label="Filter by category"></div>
+        <label class="search">
+          <span class="visually-hidden">Search products</span>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+          <input type="search" placeholder="Search tees, caps, prints" data-search autocomplete="off" />
+        </label>
+      </div>
 
-      <p class="shop__status" data-shop-status role="status"></p>
-      <div class="shop-grid" data-shop-grid>
-        <!-- product cards render here via js/main.js -->
+      <p class="shop__status" data-shop-status role="status" aria-live="polite"></p>
+      <div class="grid" data-shop-grid>
+        <div class="card card--skeleton" aria-hidden="true"><div class="card__frame"></div><div class="skeleton-line"></div><div class="skeleton-line skeleton-line--short"></div></div>
+        <div class="card card--skeleton" aria-hidden="true"><div class="card__frame"></div><div class="skeleton-line"></div><div class="skeleton-line skeleton-line--short"></div></div>
+        <div class="card card--skeleton" aria-hidden="true"><div class="card__frame"></div><div class="skeleton-line"></div><div class="skeleton-line skeleton-line--short"></div></div>
+        <div class="card card--skeleton" aria-hidden="true"><div class="card__frame"></div><div class="skeleton-line"></div><div class="skeleton-line skeleton-line--short"></div></div>
       </div>
     </div>
   </section>
 
   <!-- WORLD -->
-  <section class="world" id="world">
+  <section class="world" id="world" data-tone="dark">
     <div class="wrap">
-      <div class="section-head section-head--light">
-        <p class="eyebrow">One mindset, no borders</p>
-        <h2>Spotted in the world.</h2>
-        <p class="section-head__lede">
-          PeaceMagents started somewhere. The mindset doesn't have to stay there.
-        </p>
+      <p class="world__quote display">Loud ideas.<br />Quiet energy.</p>
+      <div class="world__body">
+        <p>PeaceMagents is for people who don't need to shout to be heard. Minimal streetwear, bold meaning, made for anyone who carries their own peace wherever they go.</p>
+        <p class="world__where">It started in Harare. The mindset doesn't have to stay there: we ship across Zimbabwe, to South Africa and beyond.</p>
       </div>
-      <div class="world-grid">
-        <img src="assets/world/spotted-01.jpg" alt="A shopper wearing a PeaceMagents tie-dye tee while browsing the store" loading="lazy" />
-        <img src="assets/world/spotted-03.jpg" alt="A shopper wearing a PeaceMagents text tee walking through a store" loading="lazy" />
-        <img src="assets/world/spotted-02.jpg" alt="A shopper wearing a PeaceMagents graphic tee from behind, browsing racks" loading="lazy" />
+      <div class="world__photos">
+        <figure><img src="assets/world/spotted-01.jpg" alt="A shopper wearing a PeaceMagents tie-dye tee while browsing the store" loading="lazy" /><figcaption>Spotted in store, Harare</figcaption></figure>
+        <figure><img src="assets/hero/pool-drop.jpg" alt="A black PeaceMagents tee floating on the surface of a swimming pool" loading="lazy" /><figcaption>The pool drop</figcaption></figure>
+        <figure><img src="assets/world/spotted-03.jpg" alt="A shopper wearing a PeaceMagents manifesto tee walking through a store" loading="lazy" /><figcaption>Manifesto tee, charcoal wash</figcaption></figure>
       </div>
     </div>
   </section>
 
-  <!-- ABOUT / CONTACT -->
-  <section class="about" id="about">
-    <div class="wrap about__inner">
+  <!-- PHILOSOPHY -->
+  <section class="philosophy" id="philosophy" data-tone="light">
+    <div class="wrap philosophy__inner">
       <div>
-        <p class="eyebrow">Peace is not passive</p>
-        <h2>It's a choice. A way of moving through the world.</h2>
-        <p>
-          The clothing is only part of it. Wherever you are, you can
-          be a PeaceMagent — buy it your way, whether that's an
-          instant checkout or a real conversation first.
-        </p>
+        <h2 class="display">Peace is not passive.</h2>
+        <p class="philosophy__copy">It's a choice. A way of moving through the world. The clothing is only part of it. Wherever you are, you can be a PeaceMagent.</p>
       </div>
-      <div class="contact-card" id="contact">
-        <h3>Talk to the seller</h3>
-        <ul class="contact-list">
-          <li>
-            <a class="contact-link" data-contact="whatsapp" target="_blank" rel="noopener">
-              <span>WhatsApp</span> +263 783 057 337
-            </a>
-          </li>
-          <li>
-            <a class="contact-link" data-contact="email">
-              <span>Email</span> Jabulaniparkie8@icloud.com
-            </a>
-          </li>
-          <li>
-            <a class="contact-link" data-contact="call">
-              <span>Call</span> +263 783 057 337
-            </a>
-          </li>
-          <li>
-            <a class="contact-link" data-contact="instagram" target="_blank" rel="noopener">
-              <span>Instagram</span> @PEACE_MAGENTS
-            </a>
-          </li>
+      <dl class="facts">
+        <div><dt>Order on WhatsApp</dt><dd>A real person answers, usually fast.</dd></div>
+        <div><dt>Pick up in Harare</dt><dd>Skip the wait and collect direct.</dd></div>
+        <div><dt>Ships worldwide</dt><dd>Zimbabwe, South Africa and beyond.</dd></div>
+        <div><dt>Pay with Paynow</dt><dd>EcoCash, OneMoney, Visa or Mastercard.</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <!-- CONTACT -->
+  <section class="contact" id="contact" data-tone="light">
+    <div class="wrap contact__inner">
+      <div>
+        <h2 class="display">Talk to the seller</h2>
+        <ul class="contact__list">
+          <li><a data-contact="whatsapp" target="_blank" rel="noopener"><span>WhatsApp</span><strong data-contact-text="whatsapp"></strong></a></li>
+          <li><a data-contact="call"><span>Call</span><strong data-contact-text="call"></strong></a></li>
+          <li><a data-contact="email"><span>Email</span><strong data-contact-text="email"></strong></a></li>
+          <li><a data-contact="instagram" target="_blank" rel="noopener"><span>Instagram</span><strong data-contact-text="instagram"></strong></a></li>
         </ul>
       </div>
+
+      <form class="enquiry-form" data-enquiry-form novalidate>
+        <h3>Send an enquiry</h3>
+        <p class="form-hint">Sizing, bulk orders, custom pieces. We reply by email or phone.</p>
+        <div class="field">
+          <label for="enq-name">Your name</label>
+          <input id="enq-name" name="name" type="text" autocomplete="name" maxlength="120" required />
+        </div>
+        <div class="field">
+          <label for="enq-contact">Email or phone</label>
+          <input id="enq-contact" name="contact" type="text" autocomplete="email" maxlength="180" required />
+        </div>
+        <div class="field">
+          <label for="enq-message">What would you like to know?</label>
+          <textarea id="enq-message" name="message" rows="4" maxlength="2000" required></textarea>
+        </div>
+        <div class="field field--trap" aria-hidden="true">
+          <label for="enq-website">Website</label>
+          <input id="enq-website" name="website" type="text" tabindex="-1" autocomplete="off" />
+        </div>
+        <button class="btn btn--solid" type="submit">Send enquiry</button>
+        <p class="form-status" data-enquiry-status role="status" aria-live="polite"></p>
+      </form>
     </div>
   </section>
 
 </main>
 
-<footer class="site-footer">
-  <div class="wrap site-footer__grid">
-    <div class="site-footer__col">
-      <p class="wordmark wordmark--footer">PeaceMagents</p>
-      <p class="site-footer__tag">Streetwear for the calm rebels. One mindset, no borders.</p>
+<footer class="site-footer" data-tone="dark">
+  <div class="wrap">
+    <div class="site-footer__grid">
+      <p class="site-footer__tag">Calm rebels. Everywhere.</p>
+      <nav aria-label="Shop">
+        <h2>Shop</h2>
+        <a href="#shop" data-footer-filter="tees">Tees</a>
+        <a href="#shop" data-footer-filter="caps">Caps</a>
+        <a href="#shop" data-footer-filter="new">New arrivals</a>
+      </nav>
+      <nav aria-label="Brand">
+        <h2>PeaceMagents</h2>
+        <a href="#world">World</a>
+        <a href="#philosophy">Philosophy</a>
+        <a href="#contact">Contact</a>
+      </nav>
+      <nav aria-label="Get in touch">
+        <h2>Get in touch</h2>
+        <a data-contact="whatsapp" target="_blank" rel="noopener">WhatsApp</a>
+        <a data-contact="email">Email</a>
+        <a data-contact="instagram" target="_blank" rel="noopener">Instagram</a>
+      </nav>
     </div>
-    <div class="site-footer__col">
-      <h4>Shop</h4>
-      <a href="#shop">Tees</a>
-      <a href="#shop">Caps</a>
-      <a href="#shop">New Arrivals</a>
+    <div class="site-footer__word" aria-hidden="true"><span data-fit-text>PeaceMagents</span></div>
+    <div class="site-footer__bottom">
+      <span>© <span data-year></span> PeaceMagents</span>
+      <span>Prices in USD. Delivery is arranged with you after payment.</span>
     </div>
-    <div class="site-footer__col">
-      <h4>PeaceMagents</h4>
-      <a href="#world">World</a>
-      <a href="#about">About</a>
-      <a href="#contact">Contact</a>
-    </div>
-    <div class="site-footer__col">
-      <h4>Get in touch</h4>
-      <a data-contact="whatsapp" target="_blank" rel="noopener">WhatsApp</a>
-      <a data-contact="email">Email</a>
-      <a data-contact="instagram" target="_blank" rel="noopener">Instagram</a>
-    </div>
-  </div>
-  <div class="wrap site-footer__bottom">
-    <span>© <span data-year></span> PeaceMagents. Calm rebels, everywhere.</span>
-    <span>Prices in USD · Payment and shipping details confirmed on order</span>
   </div>
 </footer>
 
-<!-- ENQUIRE MODAL -->
-<div class="modal" data-enquire-modal hidden role="dialog" aria-modal="true" aria-labelledby="modal-heading">
-  <div class="modal__panel">
-    <button class="modal__close" data-enquire-close type="button" aria-label="Close">×</button>
-    <div data-enquire-body></div>
-  </div>
-</div>
-
-<!-- CART PANEL -->
-<div class="panel-backdrop" data-panel-backdrop></div>
-
-<aside class="side-panel" data-cart-panel>
-  <div class="panel-header">
-    <h2>Your bag</h2>
-    <button class="panel-close" data-close-panel type="button" aria-label="Close">&times;</button>
-  </div>
-
-  <div data-cart-lines>
-    <p>Your bag is empty.</p>
-  </div>
-
-  <div class="cart-summary" data-cart-summary style="display:none;">
-    <div class="cart-total-row">
-      <span>Subtotal</span>
-      <span data-cart-subtotal>$0</span>
-    </div>
-    <div class="checkout-fields">
-      <input type="text" placeholder="Your name" data-checkout-name required />
-      <input type="email" placeholder="Your email" data-checkout-email required />
-      <input type="tel" placeholder="Phone (optional)" data-checkout-phone />
-    </div>
-    <button type="button" class="btn btn--primary" style="width:100%;" data-checkout-button>
-      Checkout
+<!-- BAG -->
+<div class="scrim" data-scrim hidden></div>
+<aside class="drawer" data-bag data-tone="light" role="dialog" aria-modal="true" aria-labelledby="bag-title" inert>
+  <div class="drawer__head">
+    <h2 id="bag-title">Your bag</h2>
+    <button class="icon-btn" type="button" data-bag-close aria-label="Close bag">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
     </button>
-    <div class="form-status" data-checkout-status></div>
-    <p class="checkout-note">
-      You'll be redirected to Paynow to pay securely by EcoCash,
-      OneMoney, Visa or Mastercard.
-    </p>
   </div>
+  <div class="drawer__lines" data-bag-lines></div>
+  <form class="drawer__foot" data-checkout-form novalidate hidden>
+    <div class="drawer__total"><span>Subtotal</span><strong data-bag-subtotal>$0</strong></div>
+    <div class="field">
+      <label for="co-name">Full name</label>
+      <input id="co-name" name="name" type="text" autocomplete="name" maxlength="120" required />
+    </div>
+    <div class="field">
+      <label for="co-email">Email for your receipt</label>
+      <input id="co-email" name="email" type="email" autocomplete="email" maxlength="180" required />
+    </div>
+    <div class="field">
+      <label for="co-phone">Phone <span class="optional">optional, for delivery</span></label>
+      <input id="co-phone" name="phone" type="tel" autocomplete="tel" maxlength="40" />
+    </div>
+    <button class="btn btn--solid btn--block" type="submit" data-checkout-button>Pay with Paynow</button>
+    <p class="form-status" data-checkout-status role="status" aria-live="polite"></p>
+    <p class="form-hint">You'll finish payment on Paynow by EcoCash, OneMoney, Visa or Mastercard. Your items are held for 20 minutes.</p>
+  </form>
 </aside>
+
+<!-- DIALOGS -->
+<dialog class="dialog dialog--product" data-product-dialog data-tone="light" aria-labelledby="product-dialog-title"></dialog>
+<dialog class="dialog" data-enquire-dialog data-tone="light" aria-labelledby="enquire-dialog-title"></dialog>
+<dialog class="dialog" data-order-dialog data-tone="light" aria-labelledby="order-dialog-title"></dialog>
+
+<div class="toast" data-toast role="status" aria-live="polite"></div>
 
 <script type="module" src="js/main.js"></script>
 </body>
