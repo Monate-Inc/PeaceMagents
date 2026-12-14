@@ -277,6 +277,12 @@ def storefront(browser):
     page = new_page(browser)
     page.goto(BASE, wait_until="networkidle")
     copy = page.content()
+    page.evaluate("window.scrollTo(0, document.body.scrollHeight / 2)")
+    page.wait_for_timeout(900)
+    box = page.locator(".promo").bounding_box()
+    check("the Gweru line stays on screen while scrolling", "Pick up in Gweru" in page.locator(".promo").inner_text() and box and box["y"] >= 0)
+    for path in ("/staff", "/admin"):
+        check(f"the Gweru line is on {path}", "Pick up in Gweru" in page.request.get(BASE + path).text())
     check("the shop says Gweru, never Harare", "Born and raised in Gweru" in copy and "Harare" not in copy)
     page.context.close()
 

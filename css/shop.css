@@ -7,17 +7,11 @@
 :root { --peace: #f07cbb; --peace-ink: #0c0d0e; --tabbar-h: 0px; }
 @media (max-width: 759px) { :root { --tabbar-h: calc(58px + env(safe-area-inset-bottom)); } }
 
-html { scroll-padding-top: 124px; }
+html { scroll-padding-top: 158px; }
 body { padding-bottom: var(--tabbar-h); }
 .toast { bottom: calc(18px + var(--tabbar-h)); }
 
 /* ---------- top of the page ---------- */
-
-.promo {
-  padding: 8px var(--pad); text-align: center; font-size: 0.86rem; font-weight: 600;
-  background: var(--peace); color: var(--peace-ink);
-  transition: background-color 0.6s, color 0.3s;
-}
 
 .shop-header { position: sticky; top: 0; z-index: 40; background: var(--surface); border-bottom: 1px solid var(--line); }
 .shop-header__bar {
@@ -54,7 +48,7 @@ body { padding-bottom: var(--tabbar-h); }
   .shop-header__bar { flex-wrap: wrap; gap: 2px 10px; padding-top: 4px; }
   .shop-header .wordmark { margin-right: auto; font-size: 1.2rem; }
   .shop-header .search { order: 3; flex: 1 0 100%; max-width: none; }
-  html { scroll-padding-top: 158px; }
+  html { scroll-padding-top: 184px; }
 }
 
 /* ---------- hero ---------- */

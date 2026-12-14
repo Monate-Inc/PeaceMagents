@@ -6,6 +6,7 @@
 
 .admin-loading { padding: 40vh 24px 0; text-align: center; color: var(--muted); }
 
+.admin .gate { min-height: calc(100dvh - 40px); }
 .gate {
   display: grid; gap: 18px; align-content: center;
   width: min(380px, calc(100vw - 40px)); min-height: 100dvh; margin: 0 auto; padding: 40px 0;

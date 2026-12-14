@@ -22,7 +22,7 @@ Admin sign-in for the preview: `admin@peacemagents.test` / `preview`. The previe
 
 ```bash
 npm test               # 61 tests: SQL migrations on a real Postgres (PGlite) + API handlers
-npm run test:e2e       # 114 browser checks; needs `npm run preview` running, plus
+npm run test:e2e       # 117 browser checks; needs `npm run preview` running, plus
                        # pip install playwright pillow python-barcode
 ```
 
