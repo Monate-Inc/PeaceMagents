@@ -33,6 +33,7 @@ npm run test:e2e       # 93 browser checks; needs `npm run preview` running, plu
    ```
 2. **Environment variables** — copy `.env.example` and set the same names in your host: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `PAYNOW_INTEGRATION_ID`, `PAYNOW_INTEGRATION_KEY`, `APP_URL`, `CRON_SECRET`.
 3. **Deploy to Cloudflare Workers (free plan)** — `npx wrangler login` once, then `npm run deploy`. Only the files listed in `cloudflare/build.mjs` are published. Set the keys as secrets with `npx wrangler secret bulk <file>`: `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `CRON_SECRET`, and later `PAYNOW_INTEGRATION_ID` and `PAYNOW_INTEGRATION_KEY`. Until both Paynow keys exist, the bag is sent as a WhatsApp order. (`vercel.json` still works if you prefer Vercel, which needs a paid plan for a shop.)
+   Live address: https://peacemagents.peacemagents-production.workers.dev
 4. **Missed payments** — `wrangler.jsonc` runs the reconciliation every 15 minutes, so the GitHub workflow is only needed on Vercel.
 5. **Paynow** — while the integration is in test mode, pay with the merchant's own login email and Paynow's test numbers; ask Paynow to set it live when the test payments confirm.
 
