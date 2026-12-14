@@ -394,6 +394,14 @@ def storefront(browser):
             page.context.close()
 
 
+def rows(page, count):
+    """Waits until the sales list shows this many rows."""
+    for _ in range(50):
+        if page.locator("[data-sales-body] tr").count() == count:
+            return
+        page.wait_for_timeout(100)
+
+
 def staff(browser):
     owner = new_page(browser, 1280, 900)
     owner.goto(BASE + "/admin", wait_until="networkidle")
@@ -439,7 +447,10 @@ def staff(browser):
     page.get_by_text("Sold. S-").wait_for()
     after = int(page.locator("[data-slug=worldwide-mascot-tee] small").inner_text().split()[-2])
     check("the sale lowers stock by 2", after == before - 2, (before, after))
-    check("the sale is in 'My sales today'", "1 sale, $30.00" in page.locator("[data-today-total]").inner_text())
+    check("the sale is in 'My sales'", page.locator("[data-my-cents]").inner_text() == "$30.00" and "1 sale today" in page.locator("[data-my-count]").inner_text())
+    page.locator("[data-my-period=all]").click()
+    page.get_by_text("1 sale since you started").wait_for()
+    check("staff can look back over all their own sales", page.locator("[data-today] tr").count() == 1)
     check("staff cannot open the admin's data", page.evaluate("fetch('/api/admin/staff', {headers: {Authorization: 'Bearer ' + JSON.parse(localStorage.pm_staff_session).accessToken}}).then(r => r.status)") == 401)
 
     page.get_by_role("button", name="Change password").click()
@@ -452,16 +463,57 @@ def staff(browser):
 
     owner.locator("#tab-scan").click()
     owner.locator("#tab-staff").click()
-    owner.get_by_text("$30.00").first.wait_for()
+    owner.locator("#s-name").fill("Tari Two")
+    owner.locator("#s-username").fill("tari")
+    owner.locator("#s-email").fill("tari@example.com")
+    owner.locator("#s-password").fill("second-pass-1")
+    owner.evaluate("document.querySelector('[data-staff-form]').requestSubmit()")
+    owner.get_by_text("Tari Two can now").wait_for(state="attached")
+    second = new_page(browser, 1280, 900)
+    second.goto(BASE + "/staff", wait_until="networkidle")
+    second.locator("#login").fill("tari@example.com")
+    second.locator("#password").fill("second-pass-1")
+    second.get_by_role("button", name="Sign in").click()
+    second.locator("[data-slug=camo-snapback]").click()
+    second.locator(".pay input[value=cash]").check()
+    second.get_by_role("button", name="Complete sale").click()
+    second.get_by_text("Sold. S-").wait_for()
+    second.locator("[data-my-period=all]").click()
+    second.get_by_text("1 sale since you started").wait_for()
+    page.reload(wait_until="networkidle")
+    page.locator("[data-my-period=all]").click()
+    page.get_by_text("1 sale since you started").wait_for()
+    tables = page.locator("[data-today]").inner_text(), second.locator("[data-today]").inner_text()
+    check("two staff never see each other's sales", "Mascot" in tables[0] and "Snapback" not in tables[0] and "Snapback" in tables[1] and "Mascot" not in tables[1], tables)
+    sneaky = second.evaluate("""async () => { const h = {headers: {Authorization: 'Bearer ' + JSON.parse(localStorage.pm_staff_session).accessToken}};
+      return [(await fetch('/api/admin/revenue', h)).status, (await (await fetch('/api/staff/sales?period=all&seller=everyone', h)).json()).sales.length]; }""")
+    check("staff are refused the revenue, and asking for others' sales gives only their own", sneaky[0] in (401, 403) and sneaky[1] == 1, sneaky)
+    shown = second.locator("body").inner_text()
+    check("staff see stock left, but no business totals", "left" in shown and not any(word in shown for word in ("Revenue", "Online", "Best sellers", "Held", "Rudo")))
+    second.context.close()
+
+    owner.locator("#tab-revenue").click()
+    owner.locator("[data-sales-body]").get_by_text("$30.00").wait_for()
+    online = owner.locator("[data-money=online]").inner_text()
+    check("revenue adds online and in person", owner.locator("[data-money=store]").inner_text() == "$35.00" and online == "$15.00" and owner.locator("[data-money=total]").inner_text() == "$50.00", online)
+    check("the daily chart draws both kinds", owner.locator(".bar").count() == 7 and owner.locator(".bar__online").count() == 1 and owner.locator(".bar__store").count() == 1)
+    if os.environ.get("SHOTS"): owner.screenshot(path=os.environ["SHOTS"] + "/rev.png", full_page=True)
+    owner.get_by_role("button", name="See Tari Two's sales").click()
+    rows(owner, 1)
+    check("owner can open one person's sales", "Snapback" in owner.locator("[data-sales-body]").inner_text())
+    owner.locator("[data-seller-filter]").select_option(label="Everyone")
+    rows(owner, 2)
     check("owner sees who sold what", "Rudo" in owner.locator("[data-sales-body]").inner_text() and "EcoCash" in owner.locator("[data-sales-body]").inner_text())
-    owner.locator("[data-cancel-sale]").first.click()
+    owner.locator("[data-sales-body] tr", has_text="Mascot").locator("[data-cancel-sale]").click()
     owner.get_by_role("button", name="Tap again to cancel").click()
     owner.get_by_text("The stock is back.").wait_for()
     page.reload(wait_until="networkidle")
     page.locator("[data-find]").fill("mascot")
     check("cancelling puts the stock back", int(page.locator("[data-slug=worldwide-mascot-tee] small").inner_text().split()[-2]) == before)
 
-    owner.get_by_role("button", name="Switch off").click()
+    check("a cancelled sale leaves the revenue", owner.locator("[data-money=store]").inner_text() == "$5.00")
+    owner.locator("#tab-staff").click()
+    owner.locator("[data-staff-body] tr", has_text="Rudo").get_by_role("button", name="Switch off").click()
     owner.get_by_text("login is switched off").wait_for()
     page.reload(wait_until="networkidle")
     check("switching off locks staff out at once", page.locator("[data-gate]").is_visible() and "switched off" in page.locator("[data-login-status]").inner_text())
@@ -568,7 +620,7 @@ def admin(browser, folder):
     page.get_by_text("Test Drop Hoodie is now hidden from the shop.").wait_for()
     check("quick +1 and hide-from-shop work", True)
 
-    for tab, panel in [("scan", "Scanned this session"), ("inventory", "Stock by product"), ("product", "Add a product"), ("ledger", "Everything that came in and went out"), ("orders", "Online orders"), ("enquiries", "Enquiries"), ("staff", "Your staff")]:
+    for tab, panel in [("scan", "Scanned this session"), ("revenue", "Who sold it"), ("inventory", "Stock by product"), ("product", "Add a product"), ("ledger", "Everything that came in and went out"), ("orders", "Online orders"), ("enquiries", "Enquiries"), ("staff", "Your staff")]:
         page.locator(f"#tab-{tab}").click()
         shown = page.locator("[data-admin-panel]:visible")
         check(f"admin tab {tab} opens only its own page", shown.count() == 1 and panel in shown.inner_text())
@@ -610,7 +662,7 @@ def admin(browser, folder):
         page.get_by_role("button", name="Sign in").click()
         page.locator("[data-admin-dashboard]").wait_for()
         worst = overflow(page)
-        for tab in ("inventory", "product", "ledger", "orders", "enquiries", "staff", "scan"):
+        for tab in ("inventory", "product", "ledger", "orders", "enquiries", "staff", "revenue", "scan"):
             page.locator(f"#tab-{tab}").click()
             page.wait_for_timeout(120)
             worst = max(worst, overflow(page))
@@ -620,7 +672,8 @@ def admin(browser, folder):
 
 with sync_playwright() as p, tempfile.TemporaryDirectory() as folder:
     browser = p.chromium.launch(executable_path=CHROME, args=["--no-sandbox"])
-    storefront(browser)
+    if not os.environ.get("ONLY_ADMIN"):
+        storefront(browser)
     admin(browser, folder)
     browser.close()
 

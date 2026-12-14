@@ -26,3 +26,7 @@
 .till .btn--block { min-height: 54px; }
 .size-pick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .size-pick .btn { min-height: 56px; }
+
+.my-total { display: flex; align-items: baseline; gap: 10px; color: var(--muted); }
+.my-total strong { font-size: 2rem; font-stretch: 112%; color: var(--text); font-variant-numeric: tabular-nums; }
+.block .table { margin-top: 12px; }

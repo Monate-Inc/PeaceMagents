@@ -27,6 +27,8 @@ const supabaseAdmin = {
   rpc: async (name, args) => {
     log.rpc.push({ name, args });
     if (name === "login_allowed") return { data: allowed, error: null };
+    if (name === "revenue_report") return { data: { onlineCents: 0, storeCents: 0, sellers: [], buckets: [], top: [] }, error: null };
+    if (name === "seller_totals") return { data: [{ sales: 1, cents: 1500 }], error: null };
     if (name === "staff_sales_totals") return { data: [], error: null };
     if (rpcError && name === "record_store_sale") return { data: null, error: rpcError };
     return { data: { sale_number: "S-1", total_cents: 1500 }, error: null };
@@ -42,10 +44,10 @@ const supabaseAdmin = {
 };
 mock.module("../lib/supabase.js", { namedExports: { supabaseAdmin } });
 
-const { normalisePhone } = await import("../lib/staff-rules.js");
+const { normalisePhone, periodStart } = await import("../lib/staff-rules.js");
 const login = (await import("../api/login.js")).default;
 const sales = (await import("../api/staff/sales.js")).default;
-const { startOfToday } = await import("../api/staff/sales.js");
+const revenue = (await import("../api/admin/revenue.js")).default;
 const password = (await import("../api/staff/password.js")).default;
 const staff = (await import("../api/admin/staff.js")).default;
 
@@ -125,9 +127,33 @@ test("till: shop messages are shown, database internals are not", async () => {
   assert.doesNotMatch((await call(sales, "POST", { as: "rudo-id", body })).body.error, /secret_table/);
 });
 
-test("today starts at midnight in Zimbabwe", () => {
-  assert.equal(startOfToday(Date.parse("2026-12-14T21:59:00Z")), "2026-12-13T22:00:00.000Z");
-  assert.equal(startOfToday(Date.parse("2026-12-14T22:01:00Z")), "2026-12-14T22:00:00.000Z");
+test("periods start at midnight in Zimbabwe", () => {
+  assert.equal(periodStart("today", Date.parse("2026-12-14T21:59:00Z")), "2026-12-13T22:00:00.000Z");
+  assert.equal(periodStart("today", Date.parse("2026-12-14T22:01:00Z")), "2026-12-14T22:00:00.000Z");
+  assert.equal(periodStart("7", Date.parse("2026-12-14T12:00:00Z")), "2026-12-07T22:00:00.000Z");
+  assert.equal(periodStart("all"), null);
+});
+
+test("privacy: staff only ever get their own sales, whatever they ask for", async () => {
+  reset();
+  db.store_sales = [{ id: "1", sold_by: "rudo-id", total_cents: 1500 }, { id: "2", sold_by: "other-id", total_cents: 9900 }];
+  for (const query of [{}, { period: "all" }, { period: "all", seller: "other-id" }, { sold_by: "other-id" }]) {
+    const res = await call(sales, "GET", { as: "rudo-id", query });
+    assert.deepEqual(res.body.sales.map((s) => s.soldBy), ["rudo-id"]);
+    assert.ok(!JSON.stringify(res.body).includes("9900"));
+  }
+  assert.ok(log.rpc.filter((c) => c.name === "seller_totals").every((c) => c.args.p_sold_by === "rudo-id"));
+  for (const as of [undefined, "rudo-id", "shopper-id"]) assert.ok([401, 403].includes((await call(revenue, "GET", { as })).code));
+});
+
+test("revenue: the owner sees everyone, and can pick one person", async () => {
+  reset();
+  const other = "00000000-0000-4000-8000-0000000000aa";
+  db.store_sales = [{ id: "1", sold_by: "rudo-id", total_cents: 1500 }, { id: "2", sold_by: other, total_cents: 500 }];
+  const all = await call(revenue, "GET", { as: "owner-id", query: { period: "all" } });
+  assert.deepEqual(all.body.sales.map((s) => s.seller), ["Rudo", "Owner"]);
+  const one = await call(revenue, "GET", { as: "owner-id", query: { period: "all", seller: other } });
+  assert.equal(one.body.sales.length, 1);
 });
 
 test("password: staff must know the current one", async () => {

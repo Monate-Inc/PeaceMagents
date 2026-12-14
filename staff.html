@@ -84,9 +84,19 @@
   </div>
 
   <section class="block" aria-labelledby="today-title">
-    <div class="block__head"><h2 id="today-title">My sales today</h2><strong data-today-total></strong></div>
+    <div class="block__head">
+      <h2 id="today-title">My sales</h2>
+      <div class="segmented" role="group" aria-label="Period">
+          <button type="button" data-my-period="today" aria-pressed="true">Today</button>
+          <button type="button" data-my-period="7" aria-pressed="false">7 days</button>
+          <button type="button" data-my-period="30" aria-pressed="false">30 days</button>
+          <button type="button" data-my-period="all" aria-pressed="false">All time</button>
+      </div>
+    </div>
+    <p class="my-total"><strong data-my-cents>$0.00</strong> <span data-my-count></span></p>
+    <p class="form-hint">Only you and the owner can see these.</p>
     <table class="table">
-      <thead><tr><th>Time</th><th>Sale</th><th>Items</th><th>Paid by</th><th class="num">Total</th></tr></thead>
+      <thead><tr><th>When</th><th>Sale</th><th>Items</th><th>Paid by</th><th class="num">Total</th></tr></thead>
       <tbody data-today></tbody>
     </table>
   </section>

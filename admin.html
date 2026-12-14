@@ -65,6 +65,7 @@
 
   <div class="tabs" role="tablist" aria-label="Admin sections">
     <button type="button" role="tab" class="tab" id="tab-scan" data-admin-tab="scan" aria-selected="true" aria-controls="panel-scan">Scan</button>
+    <button type="button" role="tab" class="tab" id="tab-revenue" data-admin-tab="revenue" aria-selected="false" aria-controls="panel-revenue" tabindex="-1">Revenue</button>
     <button type="button" role="tab" class="tab" id="tab-inventory" data-admin-tab="inventory" aria-selected="false" aria-controls="panel-inventory" tabindex="-1">Stock</button>
     <button type="button" role="tab" class="tab" id="tab-product" data-admin-tab="product" aria-selected="false" aria-controls="panel-product" tabindex="-1">Add product</button>
     <button type="button" role="tab" class="tab" id="tab-ledger" data-admin-tab="ledger" aria-selected="false" aria-controls="panel-ledger" tabindex="-1">In &amp; out</button>
@@ -123,6 +124,55 @@
     <div class="block">
       <h2>Scanned this session</h2>
       <ul class="scan-log" data-scan-log><li class="muted">Your scans will be listed here.</li></ul>
+    </div>
+  </section>
+
+  <!-- REVENUE -->
+  <section class="panel" id="panel-revenue" role="tabpanel" aria-labelledby="tab-revenue" data-admin-panel="revenue" hidden>
+    <div class="block">
+      <div class="block__head">
+        <h2>Revenue</h2>
+        <div class="segmented" role="group" aria-label="Period">
+          <button type="button" data-revenue-period="today" aria-pressed="false">Today</button>
+          <button type="button" data-revenue-period="7" aria-pressed="true">7 days</button>
+          <button type="button" data-revenue-period="30" aria-pressed="false">30 days</button>
+          <button type="button" data-revenue-period="all" aria-pressed="false">All time</button>
+        </div>
+      </div>
+      <p class="form-status" data-revenue-status role="status" aria-live="polite"></p>
+      <dl class="money">
+        <div class="money__total"><dt>Total revenue</dt><dd data-money="total">–</dd><p data-money="total-note"></p></div>
+        <div><dt><i class="key key--online"></i>Online</dt><dd data-money="online">–</dd><p data-money="online-note"></p></div>
+        <div><dt><i class="key key--store"></i>In person</dt><dd data-money="store">–</dd><p data-money="store-note"></p></div>
+      </dl>
+      <p class="form-hint">Online counts payments confirmed by Paynow. Orders that arrive on WhatsApp count under In person once someone records the sale.</p>
+      <figure class="bars" data-revenue-figure>
+        <figcaption data-revenue-caption></figcaption>
+        <div class="bars__plot"><div class="bars__axis" data-revenue-axis aria-hidden="true"></div><div class="bars__columns" data-revenue-bars></div></div>
+        <details><summary>See these figures as a table</summary><table class="table"><thead><tr><th>When</th><th class="num">Online</th><th class="num">In person</th><th class="num">Total</th></tr></thead><tbody data-revenue-table></tbody></table></details>
+      </figure>
+    </div>
+
+    <div class="money-split">
+      <div class="block">
+        <h2>Who sold it</h2>
+        <table class="table"><thead><tr><th>Name</th><th class="num">Sales</th><th class="num">Revenue</th><th>Change</th></tr></thead><tbody data-sellers-body></tbody></table>
+      </div>
+      <div class="block">
+        <h2>Best sellers</h2>
+        <table class="table"><thead><tr><th>Item</th><th class="num">Sold</th><th class="num">Revenue</th></tr></thead><tbody data-top-body></tbody></table>
+      </div>
+    </div>
+
+    <div class="block" id="person-sales">
+      <div class="block__head">
+        <h2>Sales in person</h2>
+        <label class="pick">Sold by <select data-seller-filter><option value="">Everyone</option></select></label>
+      </div>
+      <table class="table">
+        <thead><tr><th>When</th><th>Sale</th><th>Items</th><th>Sold by</th><th>Paid by</th><th class="num">Total</th><th>Change</th></tr></thead>
+        <tbody data-sales-body></tbody>
+      </table>
     </div>
   </section>
 
@@ -298,14 +348,6 @@
         <div class="actions"><button type="submit" class="btn btn--solid">Create their login</button></div>
         <p class="form-status" data-staff-status role="status" aria-live="polite"></p>
       </form>
-    </div>
-
-    <div class="block">
-      <h2>Latest sales in person</h2>
-      <table class="table">
-        <thead><tr><th>When</th><th>Sale</th><th>Items</th><th>Sold by</th><th>Paid by</th><th class="num">Total</th><th>Change</th></tr></thead>
-        <tbody data-sales-body></tbody>
-      </table>
     </div>
   </section>
 </div>

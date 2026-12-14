@@ -4,6 +4,7 @@
  *   npm run preview        →  http://localhost:4173
  *   admin sign-in (/admin) →  admin@peacemagents.test / preview
  *   staff sign-in (/staff) →  create one under Admin > Staff
+ *   SAMPLE=1 npm run preview  →  starts with a month of invented sales
  *
  * Serves the real storefront and admin files and stands in for the
  * backend with an in-memory copy of the catalogue (read from
@@ -20,7 +21,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 
-import { normalisePhone, passwordProblem } from "../lib/staff-rules.js";
+import { normalisePhone, passwordProblem, periodStart } from "../lib/staff-rules.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PORT = Number(process.env.PORT || 4173);
@@ -95,6 +96,20 @@ function move(product, delta, reason, extra = {}) {
     order_id: extra.orderId || null, barcode: extra.barcode || null, size: extra.size || null,
     created_at: new Date().toISOString(),
   });
+}
+
+/* SAMPLE=1 fills the last month with invented sales, so the Revenue page has something to show. */
+if (process.env.SAMPLE) {
+  const people = [["Demo Seller", "demo", "0770000000"], ["Test Seller Two", "seller2", "0770000002"]].map(([name, username, phone], i) => ({ id: crypto.randomUUID(), name, username, email: null, phone: normalisePhone(phone), password: `demo-pass-${i + 1}`, active: true }));
+  db.staff.push(...people);
+  const methods = ["cash", "ecocash", "onemoney", "card"];
+  for (let day = 29; day >= 0; day--) {
+    for (let n = 0; n < (day * 7) % 4 + (day % 6 === 0 ? 2 : 0); n++) {
+      const product = db.products[(day * 3 + n * 5) % 14], at = new Date(Date.now() - day * 864e5 - (n + 1) * 18e5).toISOString(), quantity = n % 3 === 2 ? 2 : 1;
+      if ((day + n) % 4 === 0) db.orders.unshift({ id: crypto.randomUUID(), order_number: `PM-SAMPLE-${day}${n}`, status: "paid", currency: "USD", total_cents: product.price_cents * quantity, customer_name: "Sample customer", customer_email: "sample@example.com", customer_phone: null, created_at: at, items: [{ product, name: product.name, size: "M", quantity, line_total_cents: product.price_cents * quantity }] });
+      else db.sales.unshift({ id: crypto.randomUUID(), requestId: crypto.randomUUID(), number: `S-${crypto.randomBytes(3).toString("hex").toUpperCase()}`, soldBy: people[(day + n) % 2].id, seller: people[(day + n) % 2].name, method: methods[(day + n) % 4], totalCents: product.price_cents * quantity, cancelled: false, createdAt: at, items: [{ name: product.name, size: product.sizes.length > 1 ? "M" : product.sizes[0], quantity, unitPriceCents: product.price_cents, slug: product.slug }] });
+    }
+  }
 }
 
 /* ---------- http helpers ---------- */
@@ -256,7 +271,12 @@ async function api(req, res, url) {
       const link = db.barcodes.find((b) => b.barcode === url.searchParams.get("barcode"));
       return send(res, 200, { ok: true, slug: db.products.find((p) => p.id === link?.product_id)?.slug || null, size: link?.size || null });
     }
-    if (route === "GET /api/staff/sales") return send(res, 200, { ok: true, me: { name: seller.name, username: seller.username, role: seller.role }, sales: db.sales.filter((s) => s.soldBy === seller.id) });
+    if (route === "GET /api/staff/sales") {
+      const from = periodStart(url.searchParams.get("period") || "today");
+      const sales = db.sales.filter((s) => s.soldBy === seller.id && (!from || s.createdAt >= from));
+      const counted = sales.filter((s) => !s.cancelled);
+      return send(res, 200, { ok: true, me: { name: seller.name, username: seller.username, role: seller.role }, total: { sales: counted.length, cents: counted.reduce((n, s) => n + s.totalCents, 0) }, sales });
+    }
     if (route === "POST /api/staff/sales") {
       const body = json();
       const again = db.sales.find((s) => s.requestId === body.requestId);
@@ -281,8 +301,28 @@ async function api(req, res, url) {
     if (!isAdmin(req)) return send(res, 401, { ok: false, error: "Invalid or expired authentication session." });
   }
 
+  if (route === "GET /api/admin/revenue") {
+    const period = url.searchParams.get("period") || "7", from = periodStart(period), seller = url.searchParams.get("seller");
+    const local = (iso) => new Date(Date.parse(iso) + 2 * 36e5).toISOString().slice(0, from ? 10 : 7);
+    const inPeriod = (iso) => !from || iso >= from;
+    const online = db.orders.filter((o) => o.status === "paid" && inPeriod(o.created_at)).map((o) => ({ at: o.created_at, cents: o.total_cents, online: true, items: o.items.map((i) => ({ name: i.name, quantity: i.quantity, cents: i.line_total_cents })) }));
+    const store = db.sales.filter((s) => !s.cancelled && inPeriod(s.createdAt)).map((s) => ({ at: s.createdAt, cents: s.totalCents, soldBy: s.soldBy, items: s.items.map((i) => ({ name: i.name, quantity: i.quantity, cents: i.quantity * i.unitPriceCents })) }));
+    const all = [...online, ...store], sum = (rows) => rows.reduce((n, r) => n + r.cents, 0);
+    const days = { today: 1, 7: 7, 30: 30 }[period];
+    const keys = days ? Array.from({ length: days }, (_, i) => local(new Date(Date.now() - (days - 1 - i) * 864e5).toISOString())) : [local(new Date().toISOString())];
+    const top = new Map();
+    all.flatMap((r) => r.items).forEach((i) => { const t = top.get(i.name) || { name: i.name, units: 0, cents: 0 }; t.units += i.quantity; t.cents += i.cents; top.set(i.name, t); });
+    const people = [...db.staff.map((s) => [s.id, s.name]), ...(db.sales.some((s) => s.soldBy === "owner") ? [["owner", "Owner"]] : [])];
+    return send(res, 200, {
+      ok: true, onlineCents: sum(online), onlineSales: online.length, storeCents: sum(store), storeSales: store.length,
+      buckets: keys.map((k) => ({ date: k.length === 7 ? `${k}-01` : k, onlineCents: sum(online.filter((r) => local(r.at) === k)), storeCents: sum(store.filter((r) => local(r.at) === k)) })),
+      sellers: people.map(([id, name]) => { const mine = store.filter((r) => r.soldBy === id); return { id, name, sales: mine.length, cents: sum(mine) }; }),
+      top: [...top.values()].sort((a, b) => b.units - a.units).slice(0, 5),
+      sales: db.sales.filter((s) => inPeriod(s.createdAt) && (!seller || s.soldBy === seller)),
+    });
+  }
   if (route === "GET /api/admin/staff") {
-    return send(res, 200, { ok: true, sales: db.sales, staff: db.staff.map(({ password, ...s }) => {
+    return send(res, 200, { ok: true, staff: db.staff.map(({ password, ...s }) => {
       const mine = db.sales.filter((sale) => sale.soldBy === s.id && !sale.cancelled);
       const cents = mine.reduce((n, sale) => n + sale.totalCents, 0);
       return { ...s, salesToday: mine.length, centsToday: cents, salesAll: mine.length, centsAll: cents };

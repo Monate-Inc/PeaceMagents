@@ -20,6 +20,7 @@ const ROUTES = {
   "/api/staff/sales": () => import("../api/staff/sales.js"),
   "/api/staff/password": () => import("../api/staff/password.js"),
   "/api/admin/staff": () => import("../api/admin/staff.js"),
+  "/api/admin/revenue": () => import("../api/admin/revenue.js"),
   "/api/admin/session": () => import("../api/admin/session.js"),
   "/api/admin/products": () => import("../api/admin/products.js"),
   "/api/admin/inventory": () => import("../api/admin/inventory.js"),

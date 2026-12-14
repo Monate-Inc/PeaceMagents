@@ -239,7 +239,7 @@ $("[data-complete]").addEventListener("click", async (event) => {
     await loadItems();
     renderSale();
     status("[data-sale-status]", `Sold. ${sale.number}, ${usd(sale.totalCents)}.`, "success");
-    await loadToday();
+    await loadMySales();
   } catch (error) {
     await loadItems();
     lines = lines.filter((line) => store.getProduct(line.slug));
@@ -248,25 +248,39 @@ $("[data-complete]").addEventListener("click", async (event) => {
   }
 });
 
-/* ---------- today, and start ---------- */
+/* ---------- my own sales, and start ---------- */
 
-async function loadToday() {
-  const { me, sales } = await api("/api/staff/sales");
+let myPeriod = "today";
+const PERIOD_NAMES = { today: "today", 7: "in the last 7 days", 30: "in the last 30 days", all: "since you started" };
+
+async function loadMySales() {
+  const period = myPeriod;
+  const { me, total, sales } = await api(`/api/staff/sales?period=${period}`);
+  if (period !== myPeriod) return; // a newer choice is already on its way
   $("[data-user]").textContent = `${me.name}${me.username ? `, ${me.username}` : ""}${me.role === "admin" ? " (owner)" : ""}`;
-  const counted = sales.filter((sale) => !sale.cancelled);
-  $("[data-today-total]").textContent = `${counted.length} ${counted.length === 1 ? "sale" : "sales"}, ${usd(counted.reduce((sum, sale) => sum + sale.totalCents, 0))}`;
+  $("[data-my-cents]").textContent = usd(total.cents);
+  $("[data-my-count]").textContent = `${total.sales} ${total.sales === 1 ? "sale" : "sales"} ${PERIOD_NAMES[period]}`;
+  const time = period === "today" ? { hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" };
   $("[data-today]").innerHTML = sales.length
     ? sales
-        .map((sale) => `<tr><td data-label="Time">${esc(new Date(sale.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))}</td>
+        .map((sale) => `<tr><td data-label="When">${esc(new Date(sale.createdAt).toLocaleString([], time))}</td>
           <td data-label="Sale">${esc(sale.number)}${sale.cancelled ? " (cancelled)" : ""}</td>
-          <td data-label="Items">${sale.items.map((i) => `${esc(i.name)}${i.size ? ` (${esc(i.size)})` : ""} × ${i.quantity}`).join("<br />")}</td>
+          <td data-label="Items"><span>${sale.items.map((i) => `${esc(i.name)}${i.size ? ` (${esc(i.size)})` : ""} × ${i.quantity}`).join("<br />")}</span></td>
           <td data-label="Paid by">${esc(METHODS[sale.method])}</td><td class="num" data-label="Total">${usd(sale.totalCents)}</td></tr>`)
         .join("")
-    : `<tr><td colspan="5" class="muted">Nothing sold yet today.</td></tr>`;
+    : `<tr><td colspan="5" class="muted">Nothing sold yet.</td></tr>`;
 }
 
+$$("[data-my-period]").forEach((button) =>
+  button.addEventListener("click", () => {
+    myPeriod = button.dataset.myPeriod;
+    $$("[data-my-period]").forEach((other) => other.setAttribute("aria-pressed", String(other === button)));
+    loadMySales().catch((error) => toast(error.message));
+  })
+);
+
 async function openTill() {
-  await loadToday(); // proves the session is valid before the till shows
+  await loadMySales(); // proves the session is valid before the till shows
   show("till");
   await loadItems();
   renderSale();

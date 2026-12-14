@@ -1,14 +1,8 @@
 import { supabaseAdmin } from "../../lib/supabase.js";
-import { clean, requireSeller } from "../../lib/staff.js";
+import { clean, periodStart, requireSeller } from "../../lib/staff.js";
 import { json, methodNotAllowed } from "../../lib/http.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/* Midnight in Zimbabwe (UTC+2, no daylight saving). */
-export function startOfToday(now = Date.now()) {
-  const shift = 2 * 36e5;
-  return new Date(Math.floor((now + shift) / 864e5) * 864e5 - shift).toISOString();
-}
 
 export const SALE_COLUMNS =
   "id, sale_number, sold_by, payment_method, total_cents, voided_at, created_at, store_sale_items ( product_name, size, quantity, unit_price_cents )";
@@ -42,11 +36,22 @@ export default async function handler(req, res) {
     }
 
     if (req.method === "GET") {
-      const { data, error } = await supabaseAdmin
-        .from("store_sales").select(SALE_COLUMNS).eq("sold_by", seller.id).gte("created_at", startOfToday())
-        .order("created_at", { ascending: false }).limit(200);
-      if (error) throw error;
-      return json(res, 200, { ok: true, me: { name: seller.name, username: seller.username, role: seller.role }, sales: data.map(saleView) });
+      // Always the signed-in person's own sales: nothing in the request can name anyone else.
+      const from = periodStart(clean(req.query?.period, 10) || "today");
+      let mine = supabaseAdmin.from("store_sales").select(SALE_COLUMNS).eq("sold_by", seller.id);
+      if (from) mine = mine.gte("created_at", from);
+      const [list, totals] = await Promise.all([
+        mine.order("created_at", { ascending: false }).limit(200),
+        supabaseAdmin.rpc("seller_totals", { p_sold_by: seller.id, p_from: from }),
+      ]);
+      if (list.error) throw list.error;
+      if (totals.error) throw totals.error;
+      return json(res, 200, {
+        ok: true,
+        me: { name: seller.name, username: seller.username, role: seller.role },
+        total: { sales: Number(totals.data?.[0]?.sales || 0), cents: Number(totals.data?.[0]?.cents || 0) },
+        sales: list.data.map(saleView),
+      });
     }
 
     const body = req.body || {};

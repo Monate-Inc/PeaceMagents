@@ -29,7 +29,7 @@ test("all migrations apply cleanly, in order, twice", async () => {
   `);
 
   const files = fs.readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
-  assert.equal(files.length, 13);
+  assert.equal(files.length, 14);
 
   for (let pass = 0; pass < 2; pass++) {
     for (const file of files) {
@@ -244,8 +244,38 @@ test("security: browsers cannot read staff or sales, or call the staff functions
     for (const table of ["staff_members", "store_sales", "store_sale_items", "login_attempts"]) {
       assert.equal((await one("select has_table_privilege($1, $2, 'select, insert, update, delete') as ok", [role, `public.${table}`])).ok, false);
     }
-    for (const fn of ["record_store_sale(uuid, jsonb, text, uuid)", "void_store_sale(uuid, uuid)", "staff_sales_totals()", "login_allowed(text)", "login_result(text, boolean)"]) {
+    for (const fn of ["record_store_sale(uuid, jsonb, text, uuid)", "void_store_sale(uuid, uuid)", "staff_sales_totals()", "login_allowed(text)", "login_result(text, boolean)", "revenue_report(timestamptz, text)", "seller_totals(uuid, timestamptz)"]) {
       assert.equal((await one("select has_function_privilege($1, $2, 'execute') as ok", [role, `public.${fn}`])).ok, false, `${role} ${fn}`);
     }
   }
+});
+
+test("revenue: online and in-store add up, cancelled and unpaid count for nothing, sellers stay apart", async () => {
+  const OTHER = "00000000-0000-4000-8000-0000000000d2";
+  await db.query("insert into auth.users (id, email) values ($1, 'y@staff.test')", [OTHER]);
+  await db.query("insert into staff_members (id, full_name, username, phone, auth_email) values ($1, 'Tari', 'tari', '+263770000009', 'y@staff.test')", [OTHER]);
+  await db.query("update staff_members set active = true");
+  const from = "2000-01-01";
+  const report = async (bucket = "month") => (await one("select revenue_report($1::timestamptz, $2) as r", [from, bucket])).r;
+  const mine = async (id) => (await one("select cents::int as cents from seller_totals($1, null)", [id])).cents;
+  const before = await report();
+  const rudoBefore = await mine(STAFF);
+
+  await sell(OTHER, [{ slug: "camo-snapback", quantity: 1 }], req(10));
+  const wrong = await sell(OTHER, [{ slug: "camo-snapback", quantity: 1 }], req(11));
+  await db.query("select void_store_sale($1, $2)", [wrong.id, ADMIN]);
+  await db.query("insert into orders (order_number, status, subtotal_cents, total_cents) values ('PM-T1', 'paid', 4500, 4500), ('PM-T2', 'pending_payment', 9900, 9900), ('PM-T3', 'cancelled', 9900, 9900)");
+
+  const after = await report();
+  assert.equal(after.storeCents - before.storeCents, 500);
+  assert.equal(after.onlineCents - before.onlineCents, 4500);
+  assert.equal(await mine(OTHER), 500);
+  assert.equal(await mine(STAFF), rudoBefore);
+  assert.equal(after.sellers.find((s) => s.id === OTHER).cents, 500);
+  assert.equal(after.buckets.reduce((n, b) => n + b.onlineCents + b.storeCents, 0), after.onlineCents + after.storeCents);
+
+  const week = (await one("select revenue_report(now() - interval '6 days', 'day') as r")).r;
+  assert.equal(week.buckets.length, 7);
+  const empty = (await one("select revenue_report(now() + interval '1 hour', 'day') as r")).r;
+  assert.deepEqual([empty.onlineCents, empty.storeCents, empty.top, empty.sellers], [0, 0, [], []]);
 });

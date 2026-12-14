@@ -220,6 +220,7 @@ function showTab(name) {
   $$("[data-admin-panel]").forEach((panel) => (panel.hidden = panel.dataset.adminPanel !== name));
   if (name !== "scan") stopCamera();
   if (name === "staff") renderStaff().catch(() => {});
+  if (name === "revenue") renderRevenue().catch(() => {});
 }
 
 tabs.forEach((tab, index) => {
@@ -254,7 +255,7 @@ async function refreshStock() {
 }
 
 async function loadEverything() {
-  const results = await Promise.allSettled([refreshStock(), renderOrders(), renderEnquiries(), renderStaff()]);
+  const results = await Promise.allSettled([refreshStock(), renderOrders(), renderEnquiries(), renderStaff(), renderRevenue()]);
   const failed = results.find((result) => result.status === "rejected");
   if (failed) toast(failed.reason?.message || "Some data couldn't be loaded.");
 }
@@ -1095,8 +1096,128 @@ $("[data-enquiries-body]")?.addEventListener("change", async (event) => {
 });
 
 /* ============================================================
-   STAFF — hire, reset, switch off, and what each person sold
+   REVENUE and STAFF — what was made, who sold it, and their logins
 ============================================================ */
+let revenuePeriod = "7";
+let revenueSeller = "";
+let revenueRequest = 0;
+
+const salesWord = (n) => `${n} ${n === 1 ? "sale" : "sales"}`;
+const PERIOD_NAMES = { today: "today", 7: "in the last 7 days", 30: "in the last 30 days", all: "since the start" };
+
+function bucketName(date, monthly, long = false) {
+  const day = new Date(`${date}T12:00:00`);
+  return day.toLocaleDateString(undefined, monthly ? { month: "short", year: "numeric" } : long ? { weekday: "short", day: "numeric", month: "short" } : { day: "numeric", month: "short" });
+}
+
+/** A tidy top for the axis: 1, 2 or 5 times a power of ten, in cents. */
+function niceMax(cents) {
+  const step = 10 ** Math.floor(Math.log10(Math.max(cents, 1000)));
+  return [1, 2, 5, 10].map((n) => n * step).find((n) => n >= cents);
+}
+
+function renderBars(buckets, monthly) {
+  const figure = $("[data-revenue-figure]");
+  const total = buckets.reduce((sum, b) => sum + b.onlineCents + b.storeCents, 0);
+  figure.hidden = buckets.length < 2 || total === 0; // a single day is already in the figures above
+  if (figure.hidden) return;
+
+  const top = niceMax(Math.max(...buckets.map((b) => b.onlineCents + b.storeCents)));
+  const every = Math.ceil(buckets.length / (window.innerWidth < 700 ? 5 : 10));
+  $("[data-revenue-caption]").textContent = monthly ? "Revenue by month" : "Revenue by day";
+  $("[data-revenue-axis]").innerHTML = [1, 0.5, 0].map((part) => `<span data-at="${part}"><b>${usd(top * part).replace(/\.00$/, "")}</b></span>`).join("");
+  $$("[data-at]").forEach((line) => (line.style.top = `${(1 - Number(line.dataset.at)) * 100}%`));
+
+  const bars = $("[data-revenue-bars]");
+  bars.innerHTML = buckets
+    .map((b, index) => {
+      const name = bucketName(b.date, monthly, true);
+      return `<button type="button" class="bar" aria-label="${esc(name)}: online ${usd(b.onlineCents)}, in person ${usd(b.storeCents)}">
+        ${b.storeCents ? `<i class="bar__store" data-cents="${b.storeCents}"></i>` : ""}${b.onlineCents ? `<i class="bar__online" data-cents="${b.onlineCents}"></i>` : ""}
+        ${(buckets.length - 1 - index) % every === 0 ? `<span class="bar__label">${esc(bucketName(b.date, monthly))}</span>` : ""}
+        <span class="bar__tip"><strong>${esc(name)}</strong><br><span class="key key--online"></span>Online ${usd(b.onlineCents)}<br><span class="key key--store"></span>In person ${usd(b.storeCents)}</span>
+      </button>`;
+    })
+    .join("");
+  $$("[data-cents]", bars).forEach((bar) => (bar.style.height = `${(Number(bar.dataset.cents) / top) * 100}%`));
+  $("[data-revenue-table]").innerHTML = [...buckets].reverse()
+    .map((b) => `<tr><td data-label="When">${esc(bucketName(b.date, monthly, true))}</td><td class="num" data-label="Online">${usd(b.onlineCents)}</td><td class="num" data-label="In person">${usd(b.storeCents)}</td><td class="num" data-label="Total">${usd(b.onlineCents + b.storeCents)}</td></tr>`)
+    .join("");
+}
+
+async function renderRevenue() {
+  const request = ++revenueRequest;
+  let data;
+  try {
+    data = await api(`/api/admin/revenue?period=${revenuePeriod}&seller=${encodeURIComponent(revenueSeller)}`);
+  } catch (error) {
+    setStatus("[data-revenue-status]", error.message, "error");
+    throw error;
+  }
+  if (request !== revenueRequest) return; // a newer choice is already on its way
+  setStatus("[data-revenue-status]", "");
+
+  const money = (key, text) => ($(`[data-money="${key}"]`).textContent = text);
+  money("total", usd(data.onlineCents + data.storeCents));
+  money("total-note", `${salesWord(data.onlineSales + data.storeSales)} ${PERIOD_NAMES[revenuePeriod]}`);
+  money("online", usd(data.onlineCents));
+  money("online-note", `${data.onlineSales} paid ${data.onlineSales === 1 ? "order" : "orders"}`);
+  money("store", usd(data.storeCents));
+  money("store-note", salesWord(data.storeSales));
+  renderBars(data.buckets, revenuePeriod === "all");
+
+  const sellers = [...data.sellers].sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name));
+  $("[data-sellers-body]").innerHTML = sellers.length
+    ? sellers
+        .map((person) => `<tr><td data-label="Name"><strong>${esc(person.name)}</strong></td><td class="num" data-label="Sales">${person.sales}</td><td class="num" data-label="Revenue">${usd(person.cents)}</td>
+          <td data-label="Actions"><div class="row-actions"><button type="button" data-see-seller="${esc(person.id)}" aria-label="See ${esc(person.name)}'s sales">See sales</button></div></td></tr>`)
+        .join("")
+    : `<tr><td colspan="4" class="muted">Nobody has sold anything yet.</td></tr>`;
+  $("[data-top-body]").innerHTML = data.top.length
+    ? data.top.map((item) => `<tr><td data-label="Item">${esc(item.name)}</td><td class="num" data-label="Sold">${Number(item.units)}</td><td class="num" data-label="Revenue">${usd(item.cents)}</td></tr>`).join("")
+    : `<tr><td colspan="3" class="muted">Nothing sold in this period.</td></tr>`;
+
+  const filter = $("[data-seller-filter]");
+  filter.innerHTML = `<option value="">Everyone</option>${sellers.map((person) => `<option value="${esc(person.id)}">${esc(person.name)}</option>`).join("")}`;
+  filter.value = revenueSeller;
+
+  salesBody.innerHTML = data.sales.length
+    ? data.sales
+        .map(
+          (sale) => `
+      <tr>
+        <td data-label="When">${esc(when(sale.createdAt))}</td>
+        <td data-label="Sale">${esc(sale.number)}</td>
+        <td data-label="Items"><span>${sale.items.map((item) => `${esc(item.name)}${item.size ? ` (${esc(item.size)})` : ""} × ${Number(item.quantity)}`).join("<br>")}</span></td>
+        <td data-label="Sold by">${esc(sale.seller)}</td>
+        <td data-label="Paid by">${esc(PAID_BY[sale.method] || sale.method)}</td>
+        <td class="num" data-label="Total">${usd(sale.totalCents)}</td>
+        <td data-label="Actions"><div class="row-actions">${
+          sale.cancelled ? `<span class="pill pill--out">Cancelled</span>` : `<button type="button" data-cancel-sale="${esc(sale.id)}">Cancel sale</button>`
+        }</div></td>
+      </tr>`
+        )
+        .join("")
+    : `<tr><td colspan="7" class="muted">No sales in person for this choice yet.</td></tr>`;
+}
+
+wireSegmented("data-revenue-period", (value) => {
+  revenuePeriod = value;
+  renderRevenue().catch(() => {});
+});
+
+function chooseSeller(id) {
+  revenueSeller = id;
+  return renderRevenue().catch(() => {});
+}
+$("[data-seller-filter]").addEventListener("change", (event) => chooseSeller(event.target.value));
+$("[data-sellers-body]").addEventListener("click", async (event) => {
+  const id = event.target.closest("[data-see-seller]")?.dataset.seeSeller;
+  if (!id) return;
+  await chooseSeller(id);
+  $("#person-sales").scrollIntoView({ block: "start" });
+});
+
 const PAID_BY = { cash: "Cash", ecocash: "EcoCash", onemoney: "OneMoney", card: "Card" };
 const staffBody = $("[data-staff-body]");
 const salesBody = $("[data-sales-body]");
@@ -1130,25 +1251,6 @@ async function renderStaff() {
         )
         .join("")
     : `<tr><td colspan="6" class="muted">Nobody yet. Create the first login below.</td></tr>`;
-
-  salesBody.innerHTML = data.sales.length
-    ? data.sales
-        .map(
-          (sale) => `
-      <tr>
-        <td data-label="When">${esc(when(sale.createdAt))}</td>
-        <td data-label="Sale">${esc(sale.number)}</td>
-        <td data-label="Items"><span>${sale.items.map((item) => `${esc(item.name)}${item.size ? ` (${esc(item.size)})` : ""} × ${Number(item.quantity)}`).join("<br>")}</span></td>
-        <td data-label="Sold by">${esc(sale.seller)}</td>
-        <td data-label="Paid by">${esc(PAID_BY[sale.method] || sale.method)}</td>
-        <td class="num" data-label="Total">${usd(sale.totalCents)}</td>
-        <td data-label="Actions"><div class="row-actions">${
-          sale.cancelled ? `<span class="pill pill--out">Cancelled</span>` : `<button type="button" data-cancel-sale="${esc(sale.id)}">Cancel sale</button>`
-        }</div></td>
-      </tr>`
-        )
-        .join("")
-    : `<tr><td colspan="7" class="muted">Sales your staff make will be listed here.</td></tr>`;
 }
 
 $("[data-staff-form]").addEventListener("submit", async (event) => {
@@ -1222,10 +1324,10 @@ salesBody.addEventListener("click", async (event) => {
   try {
     await api("/api/admin/staff", { method: "PATCH", body: JSON.stringify({ action: "cancel-sale", saleId: button.dataset.cancelSale }) });
     toast("Sale cancelled. The stock is back.");
-    await Promise.all([renderStaff(), refreshStock()]);
+    await Promise.all([renderRevenue(), refreshStock()]);
   } catch (error) {
     toast(error.message);
-    renderStaff().catch(() => {});
+    renderRevenue().catch(() => {});
   }
 });
 
