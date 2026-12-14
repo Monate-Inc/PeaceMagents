@@ -21,7 +21,7 @@ from PIL import Image, ImageFilter
 from playwright.sync_api import sync_playwright
 
 BASE = os.environ.get("PREVIEW_URL", "http://localhost:4173")
-CHROME = os.environ.get("CHROME_PATH", "/usr/bin/google-chrome")
+CHROME = os.environ.get("CHROME_PATH", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" if sys.platform == "darwin" else "/usr/bin/google-chrome")
 results = []
 
 
@@ -69,60 +69,123 @@ def card(page, name):
     return page.locator("[data-shop-grid] .card", has=page.get_by_role("heading", name=name, exact=True))
 
 
+def open_item(page, name):
+    card(page, name).locator("[data-open-product]").first.click()
+    return page.locator("[data-product-dialog]")
+
+
+def close_item(page):
+    page.locator("[data-product-dialog] [data-dialog-close]").click()
+
+
 def storefront(browser):
     page = new_page(browser)
     page.goto(BASE, wait_until="networkidle")
     page.locator("#shop").scroll_into_view_if_needed()
 
-    check("shop renders all 14 seeded products", page.locator("[data-shop-grid] .card").count() == 14)
-    check("status line reports the count", "14 pieces" in page.locator("[data-shop-status]").inner_text())
+    check("shop opens on the first 20 pieces", page.locator("[data-shop-grid] .card").count() == 20)
+    page.locator("[data-show-all]").click()
+    check("'Show all' reveals all 27", page.locator("[data-shop-grid] .card").count() == 27)
+    check("status line reports the count", "27 pieces" in page.locator("[data-shop-status]").inner_text())
+    check("every tee is $15", page.evaluate("fetch('/rest/v1/products').then(r => r.json()).then(all => all.filter(p => p.category === 'tees').every(p => p.price_cents === 1500))"))
 
-    jersey = card(page, "Worldwide No.10 Jersey")
-    jersey.get_by_role("button", name="Add to bag").click()
-    check("adding without a size shows 'Choose a size'", jersey.get_by_text("Choose a size").is_visible())
-    check("bag stays empty when no size is chosen", page.locator("[data-bag-count]").inner_text() == "0")
+    dialog = open_item(page, "Worldwide No.10 Jersey")
+    dialog.get_by_role("button", name="Add to bag").click()
+    check("adding without a size shows 'Choose a size'", dialog.get_by_text("Choose a size").is_visible())
+    check("bag stays empty when no size is chosen", page.locator(".bag-btn [data-bag-count]").inner_text() == "0")
 
-    jersey.locator("label.size", has_text="M").first.click()
-    jersey.get_by_role("button", name="Add to bag").click()
-    check("adding with size M puts 1 in the bag", page.locator("[data-bag-count]").inner_text() == "1")
+    dialog.locator("label.size", has_text="M").first.click()
+    dialog.get_by_role("button", name="Add to bag").click()
+    check("adding with size M puts 1 in the bag", page.locator(".bag-btn [data-bag-count]").inner_text() == "1")
     check("toast confirms the add with its size", "Added Worldwide No.10 Jersey, size M" in page.locator("[data-toast]").text_content())
 
-    check("sold-out product has a disabled 'Sold out' button", card(page, "Camo Sleeve Raglan").get_by_role("button", name="Sold out").is_disabled())
-    claw = card(page, "Chrome Claw Tee")
-    check("enquiry-only product has no Add to bag", claw.get_by_role("button", name="Add to bag").count() == 0 and claw.get_by_role("button", name="Enquire to buy").count() == 1)
+    dialog = open_item(page, "Camo Sleeve Raglan")
+    check("sold-out product has a disabled 'Sold out' button", dialog.get_by_role("button", name="Sold out").is_disabled())
+    close_item(page)
+    for name in ("Chrome Claw Tee", "Members Only Tee — Pink"):
+        dialog = open_item(page, name)
+        check(f"enquiry-only {name} has no Add to bag", dialog.get_by_role("button", name="Add to bag").count() == 0 and dialog.get_by_role("button", name="Enquire to buy").count() == 1)
+        close_item(page)
 
     # Stock limit: Orbit Logo Tee — Black has 2 in stock.
-    card(page, "Orbit Logo Tee — Black").locator("[data-open-product]").click()
-    dialog = page.locator("[data-product-dialog]")
+    dialog = open_item(page, "Orbit Logo Tee — Black")
     dialog.locator("label.size", has_text="L").first.click()
     for _ in range(4):
         dialog.get_by_role("button", name="One more").click()
     check("quantity stepper stops at available stock (2)", dialog.locator("[data-qty-value]").inner_text() == "2")
     dialog.get_by_role("button", name="Add to bag").click()
-    check("bag holds 3 units after adding 2 more", page.locator("[data-bag-count]").inner_text() == "3")
-    card(page, "Orbit Logo Tee — Black").locator("label.size", has_text="S").first.click()
-    card(page, "Orbit Logo Tee — Black").get_by_role("button", name="Add to bag").click()
-    check("cannot add beyond stock across sizes", page.locator("[data-bag-count]").inner_text() == "3" and "already in your bag" in page.locator("[data-toast]").text_content())
+    check("bag holds 3 units after adding 2 more", page.locator(".bag-btn [data-bag-count]").inner_text() == "3")
+    dialog = open_item(page, "Orbit Logo Tee — Black")
+    dialog.locator("label.size", has_text="S").first.click()
+    dialog.get_by_role("button", name="Add to bag").click()
+    check("cannot add beyond stock across sizes", page.locator(".bag-btn [data-bag-count]").inner_text() == "3" and "already in your bag" in page.locator("[data-toast]").text_content())
+    close_item(page)
 
     # Search and filter
-    page.locator("[data-search]").fill("cap")
-    check("search 'cap' finds the 2 caps", page.locator("[data-shop-grid] .card").count() == 2)
+    page.locator("[data-search]").fill("cap wing")
+    check("search matches every word, in any order", page.locator("[data-shop-grid] .card").count() == 2)
     page.locator("[data-search]").fill("zzzz")
     check("search with no match shows an empty state", page.get_by_text("Nothing matches that.").is_visible())
     page.get_by_role("button", name="Show everything").click()
-    page.locator("[data-filter=caps]").click()
+    page.locator(".tabs [data-go-filter=caps]").click()
     check("Caps filter shows 2 products", page.locator("[data-shop-grid] .card").count() == 2)
-    page.locator("[data-filter=all]").click()
+    page.locator(".tabs [data-go-filter=members]").click()
+    check("Members Only tab shows the 8 colours", page.locator("[data-shop-grid] .card").count() == 8)
+    page.locator(".tabs [data-go-filter=all]").click()
+    page.locator("[data-colour=purple]").click()
+    check("colour filter narrows the shop", page.locator("[data-shop-grid] h3").all_inner_texts() == ["Members Only Tee — Purple"])
+    page.locator("[data-colour=purple]").click()
+    page.locator("[data-ready-only]").check()
+    check("'Ready to buy now' hides sold-out and enquiry pieces", page.locator("[data-shop-grid] .card").count() == 12)
+    page.locator("[data-sort]").select_option("low")
+    check("sorting by price puts the $5 caps first", page.locator("[data-shop-grid] .price").first.inner_text() == "$5")
+    page.locator("[data-sort]").select_option("featured")
+
+    # Saved
+    page.locator(".tabs [data-go-filter=all]").click()
+    card(page, "Sage Wash Graphic Tee").locator("[data-save]").click()
+    page.reload(wait_until="networkidle")
+    page.locator(".shop-header [data-go-filter=saved]").click()
+    check("saved pieces survive a reload", page.locator("[data-shop-grid] h3").all_inner_texts() == ["Sage Wash Graphic Tee"])
+    page.locator(".tabs [data-go-filter=all]").click()
+
+    # Pick your peace
+    page.locator("[data-peace-colours] input[value=brown]").click()
+    check("picking a colour changes the piece and tints the shop", "Brown" in page.locator("[data-peace-buy]").inner_text() and page.evaluate("document.documentElement.style.getPropertyValue('--peace')") == "#674c2c")
+
+    # Crew order
+    page.locator("[data-spot='5']").click()
+    page.locator("[data-spot='6']").click()
+    check("tapping two people lists two tees at $30", page.locator("[data-member]").count() == 2 and page.locator("[data-crew-total]").inner_text() == "$30")
+    page.locator("[data-crew-send]").click()
+    check("crew list asks for missing sizes", "Choose a size for person 1." in page.locator("[data-crew-status]").inner_text())
+    for row, name in ((0, "Tari <b>"), (1, "Rudo")):
+        page.locator(f"[data-member='{row}'] [data-crew-field=name]").fill(name)
+        page.locator(f"[data-member='{row}'] [data-crew-field=size]").select_option("L")
+    page.evaluate("window.open = (url) => { window.__opened = url; }")
+    page.locator("[data-crew-send]").click()
+    opened = page.evaluate("decodeURIComponent(window.__opened || '')")
+    check("crew list reaches WhatsApp with names, sizes and total", "Tari <b>: Members Only Tee — Pink, size L" in opened and "Total: $30" in opened, opened)
+    page.locator("[data-crew-add]").click()
+    check("names are shown as text, not markup", page.locator("[data-member='0'] [data-crew-field=name]").input_value() == "Tari <b>")
+    page.locator("[data-member='2'] [data-crew-field=slug]").select_option("wanted-mugshot-tee")
+    page.locator("[data-member='2'] [data-crew-field=size]").select_option("M")
+    page.locator("[data-crew-bag]").click()
+    check("'Add ready pieces' bags only what can be bought now", page.locator(".bag-btn [data-bag-count]").inner_text() == "4" and page.locator("[data-member]").count() == 2)
+    page.locator("[data-bag-open]").first.click()
+    page.locator("[data-line][data-slug=wanted-mugshot-tee] [data-line-remove]").click()
+    page.locator("[data-bag-close]").click()
 
     # Enquire
-    card(page, "Sage Wash Graphic Tee").locator("label.size", has_text="XL").first.click()
-    card(page, "Sage Wash Graphic Tee").get_by_role("button", name="Enquire").click()
+    dialog = open_item(page, "Sage Wash Graphic Tee")
+    dialog.locator("label.size", has_text="XL").first.click()
+    dialog.get_by_role("button", name="Enquire").click()
     href = page.locator("[data-enquire-dialog] [data-channel=whatsapp]").get_attribute("href")
     check("WhatsApp link uses digits-only number, product and size", href.startswith("https://wa.me/263783057337?text=") and "Sage%20Wash%20Graphic%20Tee%2C%20size%20XL" in href, href)
     page.locator("[data-enquire-dialog] [data-dialog-close]").click()
 
     # Bag
-    page.locator("[data-bag-open]").click()
+    page.locator(".bag-btn").click()
     check("bag lists 2 lines", page.locator("[data-bag-lines] .line").count() == 2)
     check("subtotal is $45", page.locator("[data-bag-subtotal]").text_content() == "$45")
     check("page behind the bag is inert", page.evaluate("document.querySelector('#main').inert"))
@@ -142,24 +205,24 @@ def storefront(browser):
     page.wait_for_selector("[data-order-dialog][open]")
     text = page.locator("[data-order-dialog]").inner_text()
     check("returning without paying shows 'confirming', never 'paid'", "We're confirming payment" in text and "Payment received" not in text)
-    check("bag is kept while payment is unconfirmed", page.locator("[data-bag-count]").inner_text() == "3")
+    check("bag is kept while payment is unconfirmed", page.locator(".bag-btn [data-bag-count]").inner_text() == "3")
     page.locator("[data-order-dialog] [data-dialog-close]").click()
 
     # Cancel
     page.goto(BASE, wait_until="networkidle")
-    page.locator("[data-bag-open]").click()
+    page.locator(".bag-btn").click()
     page.locator("#co-name").fill("Tari Moyo")
     page.locator("#co-email").fill("tari@example.com")
     page.get_by_role("button", name="Pay with Paynow").click()
     page.locator("[data-checkout-status]", has_text="Insufficient available stock").wait_for()
     check("stock held by the abandoned order blocks a second checkout", True)
-    check("bag is trimmed to what is still available", page.locator("[data-bag-count]").inner_text() == "1")
+    check("bag is trimmed to what is still available", page.locator(".bag-btn [data-bag-count]").inner_text() == "1")
     page.get_by_role("button", name="Pay with Paynow").click()
     page.wait_for_url("**/dev-paynow**")
     page.locator("#cancel").click()
     page.wait_for_selector("[data-order-dialog][open]")
     check("cancelled payment says nothing was charged", "was not paid, so nothing was charged" in page.locator("[data-order-dialog]").inner_text())
-    check("bag is kept after a cancelled payment", page.locator("[data-bag-count]").inner_text() == "1")
+    check("bag is kept after a cancelled payment", page.locator(".bag-btn [data-bag-count]").inner_text() == "1")
     check("return URL is cleaned from the address bar", "payment=return" not in page.url)
     page.get_by_role("button", name="Back to my bag").click()
 
@@ -173,7 +236,7 @@ def storefront(browser):
     page.wait_for_selector("[data-order-dialog][open]")
     text = page.locator("[data-order-dialog]").inner_text()
     check("paid order shows confirmation with order number and total", "Payment received" in text and "PM-" in text and "$15" in text, text)
-    check("bag is cleared only after payment is confirmed", page.locator("[data-bag-count]").inner_text() == "0")
+    check("bag is cleared only after payment is confirmed", page.locator(".bag-btn [data-bag-count]").inner_text() == "0")
     page.locator("[data-order-dialog] [data-dialog-close]").first.click()
 
     # Enquiry form
@@ -206,9 +269,20 @@ def storefront(browser):
     # Reduced motion
     page = new_page(browser, reduced=True)
     page.goto(BASE, wait_until="networkidle")
-    check("reduced motion: opening sequence is not pinned", page.evaluate("!document.querySelector('[data-stage]').classList.contains('stage--live')"))
-    check("reduced motion: all three feature cards are visible", page.locator(".stage-card:visible").count() == 3)
+    page.locator("[data-peace-colours] input[value=blue]").click()
+    check("reduced motion: colour changes without animation", page.evaluate("document.getAnimations().length") == 0)
     check("reduced motion: no sideways scroll", overflow(page) == 0)
+    page.context.close()
+
+    # Shared link
+    page = new_page(browser)
+    page.goto(BASE + "/?item=halo-tee", wait_until="networkidle")
+    check("a shared link opens that piece", page.locator("[data-product-dialog]").get_by_role("heading", name="Halo Tee", exact=True).is_visible())
+    page.context.close()
+
+    page = new_page(browser, 390, 844)
+    page.goto(BASE + "/?item=halo-tee", wait_until="networkidle")
+    check("product sheet fits a phone without sideways scroll", page.evaluate("(d => d.scrollWidth - d.clientWidth)(document.querySelector('[data-product-dialog]'))") == 0)
     page.context.close()
 
     # Widths x themes

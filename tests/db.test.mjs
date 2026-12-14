@@ -29,7 +29,7 @@ test("all migrations apply cleanly, in order, twice", async () => {
   `);
 
   const files = fs.readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
-  assert.equal(files.length, 10);
+  assert.equal(files.length, 11);
 
   for (let pass = 0; pass < 2; pass++) {
     for (const file of files) {
@@ -37,7 +37,10 @@ test("all migrations apply cleanly, in order, twice", async () => {
     }
   }
 
-  assert.equal((await one("select count(*)::int as n from products")).n, 14);
+  assert.equal((await one("select count(*)::int as n from products")).n, 27);
+  // The December drop can be seen but not paid for until it has been counted.
+  const drop = await one("select count(*)::int as n, bool_or(allow_direct_checkout) as direct, sum(stock)::int as stock, min(price_cents) as low, max(price_cents) as high from products where sort_order >= 20");
+  assert.deepEqual(drop, { n: 13, direct: false, stock: 0, low: 1500, high: 1500 });
   await db.query("insert into auth.users (id, email) values ($1, 'owner@example.com')", [ADMIN]);
 });
 

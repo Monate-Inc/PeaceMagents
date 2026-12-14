@@ -6,7 +6,7 @@
  *
  * Serves the real storefront and admin files and stands in for the
  * backend with an in-memory copy of the catalogue (read from
- * supabase/migrations/002_seed_products.sql). Checkout goes to a
+ * supabase/migrations/002 and 011). Checkout goes to a
  * pretend Paynow page where you choose "pay" or "cancel".
  *
  * Nothing here is deployed: Vercel only serves /api, and this file
@@ -27,7 +27,9 @@ const TOKEN = "preview-admin-token";
 /* ---------- seed ---------- */
 
 function parseSeed() {
-  const sql = fs.readFileSync(path.join(ROOT, "supabase/migrations/002_seed_products.sql"), "utf8");
+  const sql = ["002_seed_products.sql", "011_members_only_drop.sql"]
+    .map((file) => fs.readFileSync(path.join(ROOT, "supabase/migrations", file), "utf8"))
+    .join("\n");
   const rows = [];
 
   for (const line of sql.split("\n")) {

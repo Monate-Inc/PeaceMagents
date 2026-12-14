@@ -2,7 +2,7 @@
 
 Streetwear storefront, admin dashboard and payment API for PeaceMagents — *Calm rebels. Everywhere.*
 
-- **Storefront** (`index.html`): scroll-driven opening sequence, shop with search, filters, sizes, bag and Paynow checkout, plus Enquire by WhatsApp, email or call. Light and dark themes.
+- **Storefront** (`index.html`): search-first shop with category tabs, colour filters, sorting, saved pieces, shareable product links, bag and Paynow checkout, plus Enquire by WhatsApp, email or call. Three things of its own: **Pick your peace** (choose a Members Only colour and the shop takes it on), **Crew order** (tap people in the group photo to build one list for a group) and the lookbook. Light and dark themes.
 - **Admin** (`admin.html`, at `/admin`): scan barcodes with the phone camera to add stock, take stock out, or create a product; see what is in stock, what is held, what came in and what went out; manage products, orders and enquiries.
 - **API** (`api/`): 12 Vercel serverless functions over Supabase (database, auth, storage) and Paynow.
 
@@ -21,13 +21,13 @@ Admin sign-in for the preview: `admin@peacemagents.test` / `preview`. The previe
 
 ```bash
 npm test               # 40 tests: SQL migrations on a real Postgres (PGlite) + API handlers
-npm run test:e2e       # 76 browser checks; needs `npm run preview` running, plus
+npm run test:e2e       # 91 browser checks; needs `npm run preview` running, plus
                        # pip install playwright pillow python-barcode
 ```
 
 ## Go live
 
-1. **Supabase** — in the SQL Editor run every file in `supabase/migrations/` in order, `001` to `010`. If the database already exists, run only the ones not yet applied (`009` and `010` are new). Create a public storage bucket named `product-images`. Create the owner's user under Authentication, then make them an admin:
+1. **Supabase** — in the SQL Editor run every file in `supabase/migrations/` in order, `001` to `011`. If the database already exists, run only the ones not yet applied (`009`, `010` and `011` are new). Create a public storage bucket named `product-images`. Create the owner's user under Authentication, then make them an admin:
    ```sql
    update public.profiles set role = 'admin' where id = '<that user''s id>';
    ```
@@ -43,13 +43,15 @@ npm run test:e2e       # 76 browser checks; needs `npm run preview` running, plu
 - **Sold in the shop:** Scan → *Stock going out* → scan → *Sold in store*.
 - **What do I have?** The four numbers at the top, the Stock tab per product, and *In & out* for every movement.
 
-Seller contact details live in `js/config.js`. The opening sequence's photographs and featured products are set in the same file (`STAGE_BEATS`).
+Seller contact details live in `js/config.js`. The Members Only colours, the people in the crew photo and the shop's colour filters are set in the same file (`MEMBERS_ONLY`, `CREW_SPOTS`, `SHOP_COLOURS`).
+
+- **Selling the December drop online:** migration `011` adds 13 tees as enquiry-only with no counted stock. For each one, add its stock, then edit it and switch on direct checkout.
 
 ## Layout
 
 ```
 index.html, admin.html     pages
-css/                       styles.css (storefront + shared), admin.css
+css/                       styles.css (shared), shop.css (storefront layout), admin.css
 js/                        main.js, store.js, admin.js, admin-auth.js, scanner.js, config.js
 js/vendor/                 ZXing barcode decoder (used only where the browser has none built in)
 api/, lib/                 serverless functions and shared server code

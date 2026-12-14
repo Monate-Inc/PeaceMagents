@@ -4,103 +4,145 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>PeaceMagents — Calm rebels. Everywhere.</title>
-<meta name="description" content="PeaceMagents streetwear from Harare. Shop the collection, add to bag and pay with Paynow, or message the seller first." />
+<meta name="description" content="PeaceMagents streetwear from Harare. Every tee is $15. Pick your colour and pay with Paynow, or message the seller first." />
 <meta name="color-scheme" content="light dark" />
 <meta property="og:title" content="PeaceMagents — Calm rebels. Everywhere." />
 <meta property="og:description" content="Streetwear from Harare, worn wherever you are." />
 <meta property="og:image" content="assets/campaign/campaign-poster.jpg" />
 <script src="js/theme-init.js"></script>
 <link rel="preload" as="font" type="font/woff2" href="assets/fonts/archivo-latin-wdth-normal.woff2" crossorigin />
-<link rel="preload" as="image" href="assets/campaign/campaign-poster.jpg" fetchpriority="high" />
+<link rel="preload" as="image" href="assets/hero/ring.webp" fetchpriority="high" />
 <link rel="stylesheet" href="css/styles.css" />
+<link rel="stylesheet" href="css/shop.css" />
 <link rel="icon" href="favicon.ico" />
 </head>
 <body data-tone="light">
 
 <a class="skip-link" href="#shop">Skip to the shop</a>
 
-<header class="site-header" data-header data-tone="dark">
-  <a class="wordmark" href="#top" aria-label="PeaceMagents, back to top">PeaceMagents</a>
+<p class="promo" data-tone="paper">Every tee is $15. Pick up in Harare or have it shipped.</p>
 
-  <nav class="site-nav" id="site-nav" data-nav aria-label="Main">
-    <a href="#shop">Shop</a>
-    <a href="#world">World</a>
-    <a href="#philosophy">Philosophy</a>
-    <a href="#contact">Contact</a>
-  </nav>
-
-  <div class="site-header__tools">
-    <button class="icon-btn" type="button" data-theme-toggle aria-pressed="false" aria-label="Dark theme">
+<header class="shop-header" data-header data-tone="light">
+  <div class="shop-header__bar">
+    <a class="wordmark" href="#top" aria-label="PeaceMagents, back to top">PeaceMagents</a>
+    <label class="search">
+      <span class="visually-hidden">Search products</span>
+      <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <input type="search" placeholder="Search tees, caps, colours" data-search autocomplete="off" enterkeyhint="search" />
+    </label>
+    <div class="shop-header__tools">
+      <button class="icon-btn" type="button" data-theme-toggle aria-pressed="false" aria-label="Dark theme">
       <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.5 1.5M17.2 17.2l1.5 1.5M5.3 18.7l1.5-1.5M17.2 6.8l1.5-1.5"/></svg>
       <svg class="icon-moon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.2A8.2 8.2 0 0 1 9.8 4a8.2 8.2 0 1 0 10.2 10.2Z"/></svg>
     </button>
-    <button class="bag-btn" type="button" data-bag-open aria-haspopup="dialog">
-      Bag <span class="bag-btn__count" data-bag-count>0</span>
-    </button>
-    <button class="icon-btn nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-controls="site-nav" aria-label="Menu">
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 8h16M4 16h16"/></svg>
-    </button>
+      <button class="icon-btn hide-phone" type="button" data-go-filter="saved" aria-label="Saved pieces"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 7.5 2.8C19.5 15.4 12 20 12 20Z"/></svg><span class="dot-count" data-saved-count hidden>0</span></button>
+      <button class="bag-btn hide-phone" type="button" data-bag-open aria-haspopup="dialog">Bag <span class="bag-btn__count" data-bag-count>0</span></button>
+    </div>
   </div>
+  <nav class="tabs" aria-label="Shop sections">
+    <button type="button" data-go-filter="all">All</button>
+    <button type="button" data-go-filter="new">New</button>
+    <button type="button" data-go-filter="tees">Tees</button>
+    <button type="button" data-go-filter="caps">Caps</button>
+    <button type="button" data-go-filter="members">Members Only</button>
+    <a href="#peace">Pick your peace</a>
+    <a href="#crew">Crew order</a>
+    <a href="#world">Lookbook</a>
+    <a href="#contact">Contact</a>
+  </nav>
 </header>
 
 <main id="main">
 
-  <!-- STAGE: one scroll, four photographs, three pieces you can buy -->
-  <section class="stage" id="top" data-stage data-tone="dark" aria-label="PeaceMagents campaign">
-    <div class="stage__pin">
-
-      <figure class="plate plate--hero" data-plate-hero>
-        <img src="assets/campaign/campaign-poster.jpg" alt="PeaceMagents campaign portrait: a figure in a black beanie and red-lensed glasses" fetchpriority="high" />
-      </figure>
-
-      <div class="stage__hero" data-stage-hero>
-        <h1 class="stage__title">
-          <span data-out>Calm rebels.</span>
-          <span data-out>Everywhere.</span>
-        </h1>
-        <p class="stage__line" data-out>Streetwear from Harare, worn wherever you are. Pay with Paynow or talk to us first.</p>
-        <div class="stage__actions" data-out>
-          <a class="btn btn--solid btn--split" href="#shop">Shop the collection
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
-          </a>
-          <a class="text-link" href="#world">Enter the world</a>
-        </div>
+  <!-- HERO -->
+  <section class="hero" id="top" data-tone="dark">
+    <img class="hero__photo" src="assets/hero/ring.webp" width="918" height="1080" alt="A person in a blue PeaceMagents tee meditating on grass inside a ring of tees in every colour" fetchpriority="high" />
+    <div class="hero__copy">
+      <h1>Calm rebels. Everywhere.</h1>
+      <p>Streetwear from Harare. Every tee is $15: find your colour, pay with Paynow or ask us first.</p>
+      <div class="hero__actions">
+        <button type="button" class="btn btn--solid" data-go-filter="tees">Shop tees</button>
+        <a class="btn btn--ghost" href="#peace">Pick your colour</a>
       </div>
-
-      <div class="stage__beats" data-stage-beats><!-- photographs and product cards render here --></div>
-
-      <div class="stage__outro" data-stage-outro aria-hidden="true">
-        <img src="assets/hero/pool-drop.jpg" alt="" loading="lazy" />
-        <p><span><span data-line>One mindset.</span></span><span><span data-line>No borders.</span></span></p>
-      </div>
-
-      <ol class="stage__rail" data-stage-rail aria-hidden="true"></ol>
     </div>
   </section>
 
+  <!-- TILES -->
+  <nav class="tiles wrap" aria-label="Shop by type">
+    <button type="button" data-go-filter="new"><img src="assets/shop/street-alert-tee-black.jpg" alt="" loading="lazy" /><span>New in</span></button>
+    <button type="button" data-go-filter="members"><img src="assets/members-only/pink.webp" alt="" loading="lazy" /><span>Members Only</span></button>
+    <button type="button" data-go-filter="tees"><img src="assets/shop/halo-tee.webp" alt="" loading="lazy" /><span>Tees</span></button>
+    <button type="button" data-go-filter="caps"><img src="assets/shop/camo-snapback.jpg" alt="" loading="lazy" /><span>Caps</span></button>
+    <a href="#crew"><img src="assets/hero/crew.webp" alt="" loading="lazy" /><span>Crew order</span></a>
+  </nav>
+
   <!-- SHOP -->
-  <section class="shop sheet" id="shop" data-tone="light">
+  <section class="shop" id="shop" data-tone="light">
     <div class="wrap">
       <div class="shop__head">
-        <h2 class="display">The collection</h2>
-        <p class="shop__lede">Add to bag to pay now, or enquire if you would rather ask about sizing first.</p>
+        <h2 data-shop-title>All pieces</h2>
+        <p class="shop__status" data-shop-status role="status" aria-live="polite"></p>
       </div>
-
       <div class="shop__tools">
-        <div class="filters" data-category-filters role="group" aria-label="Filter by category"></div>
-        <label class="search">
-          <span class="visually-hidden">Search products</span>
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
-          <input type="search" placeholder="Search tees, caps, prints" data-search autocomplete="off" />
-        </label>
+        <div class="swatch-row" data-colour-filters role="group" aria-label="Filter by colour"></div>
+        <div class="shop__selects">
+          <label class="check"><input type="checkbox" data-ready-only /> <span>Ready to buy now</span></label>
+          <label class="select"><span class="visually-hidden">Sort by</span>
+            <select data-sort>
+              <option value="featured">Featured</option>
+              <option value="low">Price: low to high</option>
+              <option value="high">Price: high to low</option>
+              <option value="name">Name: A to Z</option>
+            </select>
+          </label>
+        </div>
       </div>
-
-      <p class="shop__status" data-shop-status role="status" aria-live="polite"></p>
       <div class="grid" data-shop-grid>
         <div class="card card--skeleton" aria-hidden="true"><div class="card__frame"></div><div class="skeleton-line"></div><div class="skeleton-line skeleton-line--short"></div></div>
         <div class="card card--skeleton" aria-hidden="true"><div class="card__frame"></div><div class="skeleton-line"></div><div class="skeleton-line skeleton-line--short"></div></div>
         <div class="card card--skeleton" aria-hidden="true"><div class="card__frame"></div><div class="skeleton-line"></div><div class="skeleton-line skeleton-line--short"></div></div>
         <div class="card card--skeleton" aria-hidden="true"><div class="card__frame"></div><div class="skeleton-line"></div><div class="skeleton-line skeleton-line--short"></div></div>
+      </div>
+      <div class="shop__more" data-shop-more hidden><button type="button" class="btn btn--ghost" data-show-all>Show all</button></div>
+    </div>
+  </section>
+
+  <!-- PICK YOUR PEACE -->
+  <section class="peace" id="peace" data-peace data-tone="paper" aria-labelledby="peace-title">
+    <div class="peace__flood" data-peace-flood aria-hidden="true"></div>
+    <p class="peace__word" data-peace-word aria-hidden="true">Pink</p>
+    <div class="wrap peace__inner">
+      <div class="peace__copy">
+        <h2 id="peace-title" class="display">Pick your peace.</h2>
+        <p>One tee, eight washes. Choose a colour and the shop wears it with you.</p>
+      </div>
+      <figure class="peace__photo"><img data-peace-photo src="assets/members-only/pink.webp" alt="" loading="lazy" /></figure>
+      <div class="peace__panel">
+        <fieldset class="peace__colours" data-peace-colours><legend class="visually-hidden">Members Only tee colour</legend></fieldset>
+        <div data-peace-buy aria-live="polite"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CREW ORDER -->
+  <section class="crew" id="crew" data-tone="light" aria-labelledby="crew-title">
+    <div class="wrap crew__inner">
+      <div class="crew__left">
+        <h2 id="crew-title" class="display">Dress the crew.</h2>
+        <p class="crew__lede">Tap someone to add their tee, then put a name and size to it. Send us one list for the whole group.</p>
+        <div class="crew__photo" data-crew-photo>
+          <img src="assets/hero/crew.webp" width="814" height="700" alt="Nine friends at night in Members Only tees of different colours" loading="lazy" />
+        </div>
+      </div>
+      <div class="crew__list">
+        <ol data-crew-rows></ol>
+        <button type="button" class="btn btn--ghost btn--block" data-crew-add>Add a person</button>
+        <div class="crew__foot">
+          <p class="crew__total"><span data-crew-count>Nobody yet</span><strong data-crew-total>$0</strong></p>
+          <button type="button" class="btn btn--whatsapp btn--block" data-crew-send>Send list on WhatsApp</button>
+          <button type="button" class="btn btn--solid btn--block" data-crew-bag>Add ready pieces to bag</button>
+          <p class="form-status" data-crew-status role="status" aria-live="polite"></p>
+        </div>
       </div>
     </div>
   </section>
@@ -108,15 +150,23 @@
   <!-- WORLD -->
   <section class="world" id="world" data-tone="dark">
     <div class="wrap">
-      <p class="world__quote display">Loud ideas.<br />Quiet energy.</p>
-      <div class="world__body">
+      <div class="world__top">
+        <h2 class="display">Loud ideas.<br />Quiet energy.</h2>
         <p>PeaceMagents is for people who don't need to shout to be heard. Minimal streetwear, bold meaning, made for anyone who carries their own peace wherever they go.</p>
-        <p class="world__where">It started in Harare. The mindset doesn't have to stay there: we ship across Zimbabwe, to South Africa and beyond.</p>
       </div>
-      <div class="world__photos">
-        <figure><img src="assets/world/spotted-01.jpg" alt="A shopper wearing a PeaceMagents tie-dye tee while browsing the store" loading="lazy" /><figcaption>Spotted in store, Harare</figcaption></figure>
-        <figure><img src="assets/hero/pool-drop.jpg" alt="A black PeaceMagents tee floating on the surface of a swimming pool" loading="lazy" /><figcaption>The pool drop</figcaption></figure>
-        <figure><img src="assets/world/spotted-03.jpg" alt="A shopper wearing a PeaceMagents manifesto tee walking through a store" loading="lazy" /><figcaption>Manifesto tee, charcoal wash</figcaption></figure>
+      <div class="look">
+        <img class="look__wide" src="assets/world/log-dusk.webp" alt="Person in a pink tee sitting on a log beside the PeaceMagents flag at dusk" loading="lazy" decoding="async" />
+        <img class="look__tall" src="assets/world/dusk-stumps.webp" alt="Three friends in pale Members Only tees among tree stumps at dusk" loading="lazy" decoding="async" />
+        <img class="look__tall" src="assets/world/bridge-mono.webp" alt="Three people on a small bridge at night, in black and white" loading="lazy" decoding="async" />
+        <img class="look__tall" src="assets/world/rocks-night.webp" alt="Four friends spread across boulders at night in Members Only tees" loading="lazy" decoding="async" />
+        <img class="look__tall" src="assets/world/flag-run.webp" alt="Person charging forward with the PeaceMagents flag held like a lance" loading="lazy" decoding="async" />
+        <img class="look__tall" src="assets/world/stairwell-shadow.webp" alt="White Just Peace tee seen from behind in patterned shade" loading="lazy" decoding="async" />
+        <img class="look__tall" src="assets/world/handshake-mono.webp" alt="Two friends clasping hands, in black and white" loading="lazy" decoding="async" />
+        <img class="look__tall" src="assets/world/rooftop-back.webp" alt="Pink Just Peace tee seen through railings above the city" loading="lazy" decoding="async" />
+        <img class="look__wide" src="assets/hero/rack-instore.jpg" alt="A rail of PeaceMagents tees hanging in store" loading="lazy" decoding="async" />
+        <img class="look__tall" src="assets/world/bridge-night.webp" alt="Four friends on a concrete bridge over a stream at night" loading="lazy" decoding="async" />
+        <img class="look__tall" src="assets/world/spotted-03.jpg" alt="A shopper in a charcoal manifesto tee walking through a store" loading="lazy" decoding="async" />
+        <img class="look__tall" src="assets/hero/pool-drop.jpg" alt="A black PeaceMagents tee floating in a swimming pool" loading="lazy" decoding="async" />
       </div>
     </div>
   </section>
@@ -183,13 +233,14 @@
       <p class="site-footer__tag">Calm rebels. Everywhere.</p>
       <nav aria-label="Shop">
         <h2>Shop</h2>
-        <a href="#shop" data-footer-filter="tees">Tees</a>
-        <a href="#shop" data-footer-filter="caps">Caps</a>
-        <a href="#shop" data-footer-filter="new">New arrivals</a>
+        <a href="#shop" data-go-filter="tees">Tees</a>
+        <a href="#shop" data-go-filter="caps">Caps</a>
+        <a href="#shop" data-go-filter="new">New arrivals</a>
       </nav>
       <nav aria-label="Brand">
         <h2>PeaceMagents</h2>
-        <a href="#world">World</a>
+        <a href="#world">Lookbook</a>
+        <a href="#crew">Crew order</a>
         <a href="#philosophy">Philosophy</a>
         <a href="#contact">Contact</a>
       </nav>
@@ -207,6 +258,14 @@
     </div>
   </div>
 </footer>
+
+<nav class="tabbar" data-tabbar data-tone="light" aria-label="Quick access">
+  <a href="#top"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11 12 4l8 7v9h-5v-6H9v6H4v-9Z"/></svg><span>Home</span></a>
+  <button type="button" data-go-filter="all"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h6v6H4zM14 5h6v6h-6zM4 15h6v5H4zM14 15h6v5h-6z"/></svg><span>Shop</span></button>
+  <a href="#peace"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4v16M4 12h16"/></svg><span>Colours</span></a>
+  <button type="button" data-go-filter="saved"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 7.5 2.8C19.5 15.4 12 20 12 20Z"/></svg><span>Saved</span><b class="dot-count" data-saved-count hidden>0</b></button>
+  <button type="button" data-bag-open aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 8h14l-1 12H6L5 8Z"/><path d="M9 8a3 3 0 0 1 6 0"/></svg><span>Bag</span><b class="dot-count" data-bag-count>0</b></button>
+</nav>
 
 <!-- BAG -->
 <div class="scrim" data-scrim hidden></div>

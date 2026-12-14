@@ -127,6 +127,24 @@ export function getProduct(id) {
 }
 
 /* ============================================================
+   SAVED — product slugs the shopper tapped the heart on
+============================================================ */
+
+const SAVED_KEY = "pm_saved";
+
+export function getSaved() {
+  const saved = read(SAVED_KEY, []);
+  return Array.isArray(saved) ? saved.filter((slug) => typeof slug === "string") : [];
+}
+
+export function toggleSaved(slug) {
+  const saved = getSaved();
+  const isSaved = saved.includes(slug);
+  write(SAVED_KEY, isSaved ? saved.filter((item) => item !== slug) : [...saved, slug]);
+  return !isSaved;
+}
+
+/* ============================================================
    BAG — lines of { slug, size, qty }
 ============================================================ */
 

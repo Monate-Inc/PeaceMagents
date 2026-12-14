@@ -13,30 +13,51 @@ export const SELLER = {
 export const LOW_STOCK_THRESHOLD = 3;
 
 /*
- * The opening scroll sequence. Each beat is a photograph and the
- * product worn or hanging in it, so a shopper can buy what they are
- * looking at. If a product is unpublished its card is simply left out.
+ * PICK YOUR PEACE: the Members Only tee, one entry per colour.
+ * `flood` fills the screen when the colour is chosen and tints the
+ * rest of the shop; `ink` says whether text on it is dark or light.
  */
-export const STAGE_BEATS = [
-  {
-    image: "assets/hero/rack-instore.jpg",
-    alt: "A rail of PeaceMagents tees hanging in store",
-    shape: "wide",
-    product: "resilient-manifesto-tee-bone",
-    side: "right",
-  },
-  {
-    image: "assets/world/spotted-02.jpg",
-    alt: "A shopper seen from behind in a washed PeaceMagents graphic tee",
-    shape: "tall",
-    product: "street-alert-tee-black",
-    side: "left",
-  },
-  {
-    image: "assets/world/spotted-03.jpg",
-    alt: "A shopper in a charcoal wash PeaceMagents manifesto tee",
-    shape: "tall",
-    product: "resilient-manifesto-tee-charcoal",
-    side: "right",
-  },
+export const MEMBERS_ONLY = [
+  { key: "pink", name: "Pink", flood: "#f07cbb", ink: "dark" },
+  { key: "blue", name: "Blue", flood: "#4f97e0", ink: "dark" },
+  { key: "purple", name: "Purple", flood: "#57389c", ink: "light" },
+  { key: "cream", name: "Cream", flood: "#ecd8b4", ink: "dark" },
+  { key: "brown", name: "Brown", flood: "#674c2c", ink: "light" },
+  { key: "stone", name: "Stone", flood: "#9a9a8f", ink: "dark" },
+  { key: "sage", name: "Sage", flood: "#c3d4ab", ink: "dark" },
+  { key: "ash", name: "Ash", flood: "#d6d7d1", ink: "dark" },
+].map((colour) => ({
+  ...colour,
+  slug: `members-only-tee-${colour.key}`,
+  image: `assets/members-only/${colour.key}.webp`,
+}));
+
+/*
+ * CREW ORDER: who is wearing what in assets/hero/crew.webp.
+ * x and y are percentages of the photograph.
+ */
+export const CREW_SPOTS = [
+  { colour: "sage", x: 12.7, y: 43 },
+  { colour: "cream", x: 22, y: 43 },
+  { colour: "blue", x: 32.4, y: 42 },
+  { colour: "brown", x: 44.3, y: 42 },
+  { colour: "ash", x: 56.2, y: 43 },
+  { colour: "pink", x: 67.6, y: 47 },
+  { colour: "purple", x: 78, y: 46 },
+  { colour: "sage", x: 90.4, y: 45 },
+  { colour: "blue", x: 47.3, y: 76 },
+];
+
+/* Shop-by-colour. Products not listed here simply don't match a colour filter. */
+export const SHOP_COLOURS = [
+  { key: "black", name: "Black", swatch: "#141414", slugs: ["worldwide-jersey", "orbit-logo-tee", "chrome-claw-tee", "street-alert-tee-black", "go-crazy-tee", "wing-logo-fuzzy-cap"] },
+  { key: "white", name: "White", swatch: "#ffffff", slugs: ["camo-raglan", "wanted-mugshot-tee", "worldwide-mascot-tee", "just-peace-tee-white", "halo-tee", "star-oval-tee", "a-place-we-call-home-tee"] },
+  { key: "neutral", name: "Cream and bone", swatch: "#ecd8b4", slugs: ["orbit-logo-tee-bone", "resilient-manifesto-tee-bone", "members-only-tee-cream"] },
+  { key: "grey", name: "Grey", swatch: "#9a9a8f", slugs: ["resilient-manifesto-tee-charcoal", "members-only-tee-stone", "members-only-tee-ash"] },
+  { key: "pink", name: "Pink", swatch: "#f07cbb", slugs: ["members-only-tee-pink", "just-peace-tee-pink"] },
+  { key: "blue", name: "Blue", swatch: "#4f97e0", slugs: ["members-only-tee-blue"] },
+  { key: "purple", name: "Purple", swatch: "#57389c", slugs: ["members-only-tee-purple"] },
+  { key: "green", name: "Green", swatch: "#a9c08c", slugs: ["sage-graphic-tee", "members-only-tee-sage"] },
+  { key: "brown", name: "Brown", swatch: "#674c2c", slugs: ["members-only-tee-brown"] },
+  { key: "camo", name: "Camo", swatch: "#5c6142", slugs: ["camo-snapback", "camo-raglan"] },
 ];

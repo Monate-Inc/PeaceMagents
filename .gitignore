@@ -7,3 +7,5 @@ npm-debug.log*
 .vercel
 .env*
 !.env.example
+private/
+*.zip

@@ -1,4 +1,4 @@
-import { SELLER, LOW_STOCK_THRESHOLD, STAGE_BEATS } from "./config.js";
+import { SELLER, LOW_STOCK_THRESHOLD, MEMBERS_ONLY, CREW_SPOTS, SHOP_COLOURS } from "./config.js";
 import * as store from "./store.js";
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -95,12 +95,13 @@ function hideToast() {
 
 /* ============================================================
    BUY CONTROLS — size choice + Add to bag + Enquire.
-   The same block is used on grid cards, the opening sequence
-   cards and the product dialog.
+   The same block is used in the product dialog and Pick your peace.
 ============================================================ */
 const CATEGORY_LABELS = {
-  all: "All",
-  new: "New",
+  all: "All pieces",
+  new: "New in",
+  members: "Members Only",
+  saved: "Saved",
   tees: "Tees",
   hoodies: "Hoodies",
   bottoms: "Bottoms",
@@ -114,6 +115,7 @@ function categoryLabel(key) {
 }
 
 function availability(product) {
+  if (!product.allowDirectCheckout) return { state: "ask", text: "Order by enquiry" };
   if (product.stock <= 0) return { state: "out", text: "Sold out" };
   if (product.stock <= LOW_STOCK_THRESHOLD) return { state: "low", text: `Only ${product.stock} left` };
   return { state: "in", text: "In stock" };
@@ -226,85 +228,174 @@ document.addEventListener("click", (event) => {
 });
 
 /* ============================================================
-   SHOP GRID — live products, search, category filter
+   SHOP GRID — live products, search, category, colour, sort
 ============================================================ */
 const grid = $("[data-shop-grid]");
 const shopStatus = $("[data-shop-status]");
-const filtersWrap = $("[data-category-filters]");
+const shopTitle = $("[data-shop-title]");
+const shopMore = $("[data-shop-more]");
+const coloursWrap = $("[data-colour-filters]");
 const searchInput = $("[data-search]");
+const readyOnly = $("[data-ready-only]");
+const sortSelect = $("[data-sort]");
+const FIRST_PAGE = window.innerWidth < 760 ? 12 : 20;
 let activeCategory = "all";
+let activeColour = "";
 let searchTerm = "";
+let showAll = false;
 let loadFailed = false;
+
+const HEART = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 7.5 2.8C19.5 15.4 12 20 12 20Z"/></svg>`;
 
 function productCard(product) {
   const stock = availability(product);
+  const saved = store.getSaved().includes(product.slug);
 
   return `
-    <article class="card" data-buy="${esc(product.slug)}">
-      <button type="button" class="card__frame${stock.state === "out" ? " is-out" : ""}" data-open-product="${esc(product.slug)}" aria-label="View ${esc(product.name)}">
-        ${
-          product.image
-            ? `<img src="${esc(product.image)}" alt="${esc(product.alt)}" loading="lazy" decoding="async" />`
-            : `<span class="card__noimage">Photo coming soon</span>`
-        }
-        ${product.tag ? `<span class="badge">${esc(product.tag)}</span>` : ""}
-      </button>
-      <div class="card__meta">
-        <h3>${esc(product.name)}</h3>
-        <span class="price">${money(product.price, product.currency)}</span>
+    <article class="card">
+      <div class="card__shot">
+        <button type="button" class="card__frame${stock.state === "out" ? " is-out" : ""}" data-open-product="${esc(product.slug)}" aria-label="View ${esc(product.name)}">
+          ${
+            product.image
+              ? `<img src="${esc(product.image)}" alt="${esc(product.alt)}" loading="lazy" decoding="async" />`
+              : `<span class="card__noimage">Photo coming soon</span>`
+          }
+          ${product.tag ? `<span class="badge">${esc(product.tag)}</span>` : ""}
+        </button>
+        <button type="button" class="card__save" data-save="${esc(product.slug)}" aria-pressed="${saved}" aria-label="Save ${esc(product.name)}">${HEART}</button>
+        <button type="button" class="card__quick" data-open-product="${esc(product.slug)}" aria-label="Choose a size for ${esc(product.name)}">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
       </div>
-      <p class="card__sub">
-        <span>${esc(categoryLabel(product.category || "other"))}</span>
-        <span class="stock stock--${stock.state}">${esc(stock.text)}</span>
-      </p>
-      ${sizesHtml(product, "grid")}
-      ${actionsHtml(product)}
+      <h3>${esc(product.name)}</h3>
+      <span class="price">${money(product.price, product.currency)}</span>
+      ${stock.state === "in" ? "" : `<span class="stock stock--${stock.state}">${esc(stock.text)}</span>`}
     </article>`;
 }
 
-function renderFilters(products) {
-  if (!filtersWrap) return;
+/* Every control that jumps to a filtered shop: tabs, tiles, footer, tab bar. */
+document.addEventListener("click", (event) => {
+  const go = event.target.closest("[data-go-filter]");
+  if (!go) return;
+  event.preventDefault();
+  resetFilters();
+  activeCategory = go.dataset.goFilter;
+  renderShop();
+  scrollToShop();
+});
 
-  const categories = Array.from(new Set(products.map((p) => p.category).filter(Boolean)));
-  const options = ["all", ...(products.some((p) => p.tag === "New") ? ["new"] : []), ...categories];
-  if (!options.includes(activeCategory)) activeCategory = "all";
-
-  filtersWrap.innerHTML = options
-    .map(
-      (key) =>
-        `<button type="button" class="filter" data-filter="${esc(key)}" aria-pressed="${key === activeCategory}">${esc(
-          categoryLabel(key)
-        )}</button>`
-    )
-    .join("");
+function scrollToShop() {
+  $("#shop")?.scrollIntoView({ behavior: reducedMotion.matches ? "auto" : "smooth" });
 }
 
-filtersWrap?.addEventListener("click", (event) => {
-  const button = event.target.closest("[data-filter]");
-  if (!button) return;
-  activeCategory = button.dataset.filter;
+function resetFilters() {
+  activeCategory = "all";
+  activeColour = "";
+  searchTerm = "";
+  showAll = false;
+  if (searchInput) searchInput.value = "";
+  if (readyOnly) readyOnly.checked = false;
+}
+
+function renderColourFilters() {
+  if (!coloursWrap) return;
+  const stocked = SHOP_COLOURS.filter((colour) => colour.slugs.some((slug) => store.getProduct(slug)));
+  coloursWrap.innerHTML = stocked
+    .map(
+      (colour) =>
+        `<button type="button" class="swatch" data-colour="${esc(colour.key)}" aria-pressed="${colour.key === activeColour}" aria-label="${esc(colour.name)}" title="${esc(colour.name)}"></button>`
+    )
+    .join("");
+  // Set through the DOM: the security policy blocks style attributes in markup.
+  $$("[data-colour]", coloursWrap).forEach((button) =>
+    button.style.setProperty("--swatch", stocked.find((colour) => colour.key === button.dataset.colour).swatch)
+  );
+}
+
+coloursWrap?.addEventListener("click", (event) => {
+  const key = event.target.closest("[data-colour]")?.dataset.colour;
+  if (!key) return;
+  activeColour = key === activeColour ? "" : key;
   renderShop();
+  $(`[data-colour="${key}"]`, coloursWrap)?.focus();
 });
 
 searchInput?.addEventListener("input", () => {
   searchTerm = searchInput.value.trim().toLowerCase();
   renderShop();
+  if (searchTerm && Math.abs($("#shop").getBoundingClientRect().top) > window.innerHeight * 0.4) {
+    $("#shop").scrollIntoView({ behavior: "auto" });
+  }
+});
+
+readyOnly?.addEventListener("change", renderShop);
+sortSelect?.addEventListener("change", renderShop);
+$("[data-show-all]")?.addEventListener("click", () => {
+  showAll = true;
+  renderShop();
+  $$("[data-open-product]", grid)[FIRST_PAGE * 2]?.focus({ preventScroll: true });
+});
+
+function inCategory(product) {
+  if (activeCategory === "all") return true;
+  if (activeCategory === "new") return product.tag === "New" || product.tag === "Members Only";
+  if (activeCategory === "members") return product.tag === "Members Only";
+  if (activeCategory === "saved") return store.getSaved().includes(product.slug);
+  return product.category === activeCategory;
+}
+
+const SORTS = {
+  low: (a, b) => a.price - b.price,
+  high: (a, b) => b.price - a.price,
+  name: (a, b) => a.name.localeCompare(b.name),
+};
+
+function renderSavedCount() {
+  const count = store.getSaved().filter((slug) => store.getProduct(slug)).length;
+  $$("[data-saved-count]").forEach((el) => {
+    el.textContent = String(count);
+    el.hidden = count === 0;
+  });
+}
+
+document.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-save]");
+  if (!button) return;
+  const slug = button.dataset.save;
+  const saved = store.toggleSaved(slug);
+  $$("[data-save]").forEach((el) => el.dataset.save === slug && el.setAttribute("aria-pressed", String(saved)));
+  renderSavedCount();
+  if (activeCategory === "saved") renderShop();
+  toast(saved ? "Saved for later" : "Removed from saved");
 });
 
 function renderShop() {
   if (!grid) return;
 
   const all = store.getProducts();
-  renderFilters(all);
+  const colour = SHOP_COLOURS.find((item) => item.key === activeColour);
+  renderColourFilters();
+  renderSavedCount();
+  $$(".tabs [data-go-filter]").forEach((tab) =>
+    tab.setAttribute("aria-pressed", String(tab.dataset.goFilter === activeCategory))
+  );
+  if (shopTitle) shopTitle.textContent = categoryLabel(activeCategory);
+  if (shopMore) shopMore.hidden = true;
 
-  const visible = all.filter((product) => {
-    if (activeCategory === "new" && product.tag !== "New") return false;
-    if (activeCategory !== "all" && activeCategory !== "new" && product.category !== activeCategory) return false;
+  const matches = all.filter((product) => {
+    if (!inCategory(product)) return false;
+    if (colour && !colour.slugs.includes(product.slug)) return false;
+    if (readyOnly?.checked && !(product.allowDirectCheckout && product.stock > 0)) return false;
     if (!searchTerm) return true;
-    return `${product.name} ${product.description} ${product.category} ${product.tag}`
-      .toLowerCase()
-      .includes(searchTerm);
+    const colours = SHOP_COLOURS.filter((item) => item.slugs.includes(product.slug)).map((item) => item.name);
+    const text = `${product.name} ${product.description} ${product.category} ${product.tag} ${colours.join(" ")}`.toLowerCase();
+    return searchTerm.split(/\s+/).every((word) => text.includes(word));
   });
+
+  if (SORTS[sortSelect?.value]) matches.sort(SORTS[sortSelect.value]);
+
+  const narrowed = activeCategory !== "all" || Boolean(colour || searchTerm || readyOnly?.checked);
+  const visible = narrowed || showAll ? matches : matches.slice(0, FIRST_PAGE);
 
   if (loadFailed) {
     grid.innerHTML = `
@@ -324,9 +415,9 @@ function renderShop() {
   if (!visible.length) {
     grid.innerHTML = `
       <div class="empty">
-        <p>${all.length ? "Nothing matches that." : "The next drop is being loaded in."}</p>
+        <p>${!all.length ? "The next drop is being loaded in." : activeCategory === "saved" && !store.getSaved().length ? "Nothing saved yet." : "Nothing matches that."}</p>
         <p class="empty__hint">${
-          all.length ? "Clear the search or pick another category." : "Check back soon, or message us to hear first."
+          all.length ? (activeCategory === "saved" ? "Tap the heart on a piece to keep it here." : "Try another colour or clear the search.") : "Check back soon, or message us to hear first."
         }</p>
         ${all.length ? `<button type="button" class="btn btn--ghost" data-clear-filters>Show everything</button>` : ""}
       </div>`;
@@ -335,31 +426,21 @@ function renderShop() {
   }
 
   if (shopStatus) {
-    shopStatus.textContent =
-      searchTerm || activeCategory !== "all"
-        ? `${visible.length} of ${all.length} pieces`
-        : `${all.length} pieces`;
+    shopStatus.textContent = narrowed ? `${matches.length} of ${all.length} pieces` : `${all.length} pieces`;
+  }
+  if (shopMore && visible.length < matches.length) {
+    shopMore.hidden = false;
+    $("[data-show-all]").textContent = `Show all ${matches.length}`;
   }
 }
 
 grid?.addEventListener("click", (event) => {
   if (event.target.closest("[data-retry]")) initShop();
   if (event.target.closest("[data-clear-filters]")) {
-    activeCategory = "all";
-    searchTerm = "";
-    if (searchInput) searchInput.value = "";
+    resetFilters();
     renderShop();
   }
 });
-
-$$("[data-footer-filter]").forEach((link) =>
-  link.addEventListener("click", () => {
-    activeCategory = link.dataset.footerFilter;
-    searchTerm = "";
-    if (searchInput) searchInput.value = "";
-    renderShop();
-  })
-);
 
 /* Very wide product photos (two garments side by side) are shown whole, not cropped. */
 grid?.addEventListener(
@@ -385,7 +466,8 @@ async function refreshProducts({ trimBag = false } = {}) {
   // has just refused it.
   if ((trimBag || !store.getPendingOrder()) && store.reconcileCart()) updateBagCount();
   renderShop();
-  renderStageCards();
+  renderPeace();
+  renderCrew();
 }
 
 async function initShop() {
@@ -440,15 +522,61 @@ function openProductDialog(slug) {
             : ""
         }
         ${actionsHtml(product)}
+        <div class="product__tools">
+          <button type="button" class="btn btn--ghost" data-save="${esc(product.slug)}" aria-pressed="${store.getSaved().includes(product.slug)}">${HEART} Save</button>
+          <button type="button" class="btn btn--ghost" data-share="${esc(product.slug)}">Share</button>
+        </div>
         ${
           product.allowDirectCheckout
             ? ""
             : `<p class="form-hint">This piece is sold by enquiry so we can confirm sizing with you first.</p>`
         }
       </div>
+      ${moreLikeHtml(product)}
     </div>`;
 
-  productDialog.showModal();
+  productDialog.scrollTop = 0;
+  if (!productDialog.open) productDialog.showModal();
+}
+
+function moreLikeHtml(product) {
+  const others = store.getProducts().filter((item) => item.slug !== product.slug && item.image && availability(item).state !== "out");
+  const score = (item) => (item.tag === product.tag ? 2 : 0) + (item.category === product.category ? 1 : 0);
+  const picks = others.sort((a, b) => score(b) - score(a)).slice(0, 4);
+  if (!picks.length) return "";
+
+  return `
+    <div class="more">
+      <h3>More like this</h3>
+      <div class="more__row">${picks
+        .map(
+          (item) =>
+            `<button type="button" data-open-product="${esc(item.slug)}"><img src="${esc(item.image)}" alt="" loading="lazy" /><span>${esc(item.name)}</span></button>`
+        )
+        .join("")}</div>
+    </div>`;
+}
+
+productDialog?.addEventListener("click", async (event) => {
+  const slug = event.target.closest("[data-share]")?.dataset.share;
+  if (!slug) return;
+  const product = store.getProduct(slug);
+  const url = `${window.location.origin}${window.location.pathname}?item=${encodeURIComponent(slug)}`;
+  try {
+    if (navigator.share) await navigator.share({ title: product.name, url });
+    else {
+      await navigator.clipboard.writeText(url);
+      toast("Link copied");
+    }
+  } catch (error) {
+    if (error.name !== "AbortError") toast("Couldn't share that link");
+  }
+});
+
+/* A shared link (?item=slug) opens straight on that piece. */
+function openSharedItem() {
+  const slug = new URLSearchParams(window.location.search).get("item");
+  if (slug) openProductDialog(slug);
 }
 
 productDialog?.addEventListener("click", (event) => {
@@ -515,18 +643,21 @@ const bag = $("[data-bag]");
 const scrim = $("[data-scrim]");
 const bagLines = $("[data-bag-lines]");
 const checkoutForm = $("[data-checkout-form]");
-const bagCountEl = $("[data-bag-count]");
-const pageRegions = [$("[data-header]"), $("#main"), $(".site-footer")];
+const bagCountEls = $$("[data-bag-count]");
+const pageRegions = [$("[data-header]"), $("#main"), $(".site-footer"), $("[data-tabbar]")];
 let bagReturnFocus = null;
 
 function updateBagCount(bump = false) {
-  if (!bagCountEl) return;
-  bagCountEl.textContent = String(store.cartItemCount());
-  if (bump && !reducedMotion.matches) {
-    bagCountEl.classList.remove("is-bumped");
-    void bagCountEl.offsetWidth;
-    bagCountEl.classList.add("is-bumped");
-  }
+  const count = store.cartItemCount();
+  bagCountEls.forEach((el) => {
+    el.textContent = String(count);
+    if (el.classList.contains("dot-count")) el.hidden = count === 0;
+    if (bump && !reducedMotion.matches) {
+      el.classList.remove("is-bumped");
+      void el.offsetWidth;
+      el.classList.add("is-bumped");
+    }
+  });
 }
 
 function renderBag() {
@@ -636,7 +767,7 @@ function closeBag() {
   if (bagReturnFocus instanceof HTMLElement) bagReturnFocus.focus();
 }
 
-$("[data-bag-open]")?.addEventListener("click", openBag);
+$$("[data-bag-open]").forEach((button) => button.addEventListener("click", openBag));
 $("[data-bag-close]")?.addEventListener("click", closeBag);
 scrim?.addEventListener("click", closeBag);
 document.addEventListener("keydown", (event) => {
@@ -912,270 +1043,285 @@ enquiryForm?.addEventListener("submit", async (event) => {
 });
 
 /* ============================================================
-   HEADER — mobile menu, and matching the section underneath
+   PICK YOUR PEACE — choose a Members Only colour: it floods the
+   section from the swatch you pressed, and tints the shop.
 ============================================================ */
-const header = $("[data-header]");
-const nav = $("[data-nav]");
-const navToggle = $("[data-nav-toggle]");
+const PEACE_KEY = "pm_peace";
+const peace = $("[data-peace]");
+const peaceFlood = $("[data-peace-flood]");
+const peaceWord = $("[data-peace-word]");
+const peacePhoto = $("[data-peace-photo]");
+const peaceColours = $("[data-peace-colours]");
+const peaceBuy = $("[data-peace-buy]");
+let peaceColour = MEMBERS_ONLY[0];
 
-function setNav(open) {
-  nav?.classList.toggle("is-open", open);
-  navToggle?.setAttribute("aria-expanded", String(open));
+function buildPeace() {
+  if (!peace) return;
+  let stored = null;
+  try {
+    stored = localStorage.getItem(PEACE_KEY);
+  } catch {
+    /* start on the first colour */
+  }
+  peaceColour = MEMBERS_ONLY.find((colour) => colour.key === stored) || MEMBERS_ONLY[0];
+
+  MEMBERS_ONLY.forEach((colour) => {
+    const label = document.createElement("label");
+    label.className = "peace__colour";
+    label.title = colour.name;
+    label.innerHTML = `<input type="radio" name="peace" value="${esc(colour.key)}" aria-label="${esc(colour.name)}" /><span></span>`;
+    label.style.setProperty("--swatch", colour.flood);
+    $("input", label).checked = colour === peaceColour;
+    peaceColours.appendChild(label);
+  });
+
+  // Fetch the other photographs just before they are needed.
+  new IntersectionObserver(
+    (entries, observer) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      observer.disconnect();
+      MEMBERS_ONLY.forEach((colour) => (new Image().src = colour.image));
+    },
+    { rootMargin: "800px" }
+  ).observe(peace);
+
+  applyPeace();
 }
 
-navToggle?.addEventListener("click", () => setNav(!nav.classList.contains("is-open")));
-nav?.addEventListener("click", (event) => event.target.closest("a") && setNav(false));
-document.addEventListener("keydown", (event) => event.key === "Escape" && setNav(false));
+function applyPeace() {
+  root.style.setProperty("--peace", peaceColour.flood);
+  root.style.setProperty("--peace-ink", peaceColour.ink === "light" ? "#ffffff" : "#0c0d0e");
+  peace.dataset.tone = peaceColour.ink === "light" ? "dark" : "paper";
+  peaceWord.textContent = peaceColour.name;
+  peacePhoto.src = peaceColour.image;
+  renderPeace();
+}
 
-const tonedSections = $$("main > [data-tone], .site-footer");
+function renderPeace() {
+  if (!peaceBuy) return;
+  const product = store.getProduct(peaceColour.slug);
+  peacePhoto.alt = product?.alt || `Members Only tee in ${peaceColour.name.toLowerCase()}`;
 
-let stageHeaderTone = null; // set by the stage while a card sits under the header tools
-
-function updateHeaderTone() {
-  if (!header) return;
-  const probe = header.getBoundingClientRect().bottom - 8;
-  let tone = "dark";
-
-  if (stageHeaderTone) {
-    if (header.dataset.tone !== stageHeaderTone) header.dataset.tone = stageHeaderTone;
+  if (!product) {
+    peaceBuy.innerHTML = "";
     return;
   }
 
-  for (const section of tonedSections) {
-    const rect = section.getBoundingClientRect();
-    if (rect.top <= probe && rect.bottom > probe) {
-      tone = section.dataset.tone || "dark";
-      break;
-    }
-  }
-
-  if (header.dataset.tone !== tone) header.dataset.tone = tone;
+  peaceBuy.innerHTML = `
+    <div class="peace__buy" data-buy="${esc(product.slug)}">
+      <h3>${esc(product.name)}</h3>
+      <p class="price">${money(product.price, product.currency)}</p>
+      <p>${esc(product.description)}</p>
+      ${sizesHtml(product, "peace")}
+      ${actionsHtml(product)}
+    </div>`;
 }
+
+peaceColours?.addEventListener("change", (event) => {
+  const previous = peaceColour.flood;
+  peaceColour = MEMBERS_ONLY.find((colour) => colour.key === event.target.value) || peaceColour;
+  try {
+    localStorage.setItem(PEACE_KEY, peaceColour.key);
+  } catch {
+    /* the choice just won't persist */
+  }
+  applyPeace();
+
+  if (reducedMotion.matches) return;
+
+  // The new colour grows out of the swatch over the old one.
+  const area = peace.getBoundingClientRect();
+  const from = event.target.getBoundingClientRect();
+  const at = `${from.left + from.width / 2 - area.left}px ${from.top + from.height / 2 - area.top}px`;
+  peace.style.backgroundColor = previous;
+  peaceFlood.style.backgroundColor = peaceColour.flood;
+  const flood = peaceFlood.animate(
+    [{ clipPath: `circle(0 at ${at})` }, { clipPath: `circle(${Math.hypot(area.width, area.height)}px at ${at})` }],
+    { duration: 750, easing: "cubic-bezier(0.3, 0, 0.2, 1)" }
+  );
+  flood.onfinish = () => {
+    peace.style.backgroundColor = "";
+    peaceFlood.style.backgroundColor = "";
+  };
+  peacePhoto.animate([{ clipPath: "inset(100% 0 0 0)" }, { clipPath: "inset(0)" }], {
+    duration: 650,
+    easing: "cubic-bezier(0.2, 0.7, 0.1, 1)",
+  });
+  peaceWord.animate([{ transform: "translateY(60%)" }, { transform: "none" }], {
+    duration: 700,
+    easing: "cubic-bezier(0.2, 0.7, 0.1, 1)",
+  });
+});
 
 /* ============================================================
-   STAGE — the opening sequence. One scroll moves through four
-   photographs; each time it settles on one, the piece in that
-   photograph slides in beside it, ready to buy.
-
-   A single requestAnimationFrame, scheduled only when the page
-   scrolls or resizes, reads progress and writes transforms
-   directly. With reduced motion (or no JavaScript) the same
-   content is a plain, unpinned column.
+   CREW ORDER — one list for a group: tap people in the photograph,
+   give each a name and size, then send it or bag what is ready.
 ============================================================ */
-const stage = $("[data-stage]");
-const beatsWrap = $("[data-stage-beats]");
-const rail = $("[data-stage-rail]");
-const stageBeats = [];
+const crewPhoto = $("[data-crew-photo]");
+const crewRows = $("[data-crew-rows]");
+const crewStatus = $("[data-crew-status]");
+const CREW_MAX = 20;
+let crew = [];
 
-const clamp = (value, min = 0, max = 1) => Math.min(max, Math.max(min, value));
-const range = (value, a, b) => clamp((value - a) / (b - a));
-const easeOut = (t) => 1 - Math.pow(1 - t, 3);
-const easeIn = (t) => t * t * t;
+function setCrewStatus(message, type = "") {
+  crewStatus.textContent = message;
+  crewStatus.className = `form-status${type ? ` form-status--${type}` : ""}`;
+}
 
-const HERO_END = 0.16;
-const OUTRO_START = 0.88;
-
-function buildStage() {
-  if (!stage || !beatsWrap) return;
-
-  STAGE_BEATS.forEach((beat, index) => {
-    const figure = document.createElement("figure");
-    figure.className = `plate plate--${beat.shape === "wide" ? "wide" : "tall"}`;
-    figure.innerHTML = `<img src="${esc(beat.image)}" alt="${esc(beat.alt)}" loading="${index === 0 ? "eager" : "lazy"}" decoding="async" />`;
-
-    const card = document.createElement("aside");
-    card.className = `stage-card stage-card--${beat.side === "left" ? "left" : "right"}`;
-    card.dataset.tone = "light";
-    card.hidden = true;
-
-    const group = document.createElement("div");
-    group.className = "beat";
-    group.append(figure, card);
-    beatsWrap.appendChild(group);
-
-    const tick = document.createElement("li");
-    rail?.appendChild(tick);
-
-    stageBeats.push({ ...beat, figure, card, tick, ready: false, amount: -1 });
+function buildCrew() {
+  CREW_SPOTS.forEach((spot, index) => {
+    const colour = MEMBERS_ONLY.find((item) => item.key === spot.colour);
+    if (!colour || !crewPhoto) return;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "crew__spot";
+    button.dataset.spot = String(index);
+    button.textContent = "+";
+    button.style.left = `${spot.x}%`;
+    button.style.top = `${spot.y}%`;
+    button.setAttribute("aria-label", `Add the ${colour.name.toLowerCase()} tee to the crew list`);
+    button.hidden = true;
+    crewPhoto.appendChild(button);
   });
 }
 
-function renderStageCards() {
-  stageBeats.forEach((beat, index) => {
-    const product = store.getProduct(beat.product);
-    beat.ready = Boolean(product);
-    beat.card.hidden = !product;
-    beat.amount = -1;
-    beat.tick.textContent = product ? product.name : "";
-
-    if (!product) {
-      beat.card.innerHTML = "";
-      return;
-    }
-
-    const stock = availability(product);
-
-    beat.card.setAttribute("aria-label", `${product.name}, in this photograph`);
-    beat.card.innerHTML = `
-      <div class="stage-card__inner" data-buy="${esc(product.slug)}">
-        <p class="stage-card__count" data-k>In this photograph <span>${index + 1} of ${stageBeats.length}</span></p>
-        <h2 data-k>${esc(product.name)}</h2>
-        <p class="stage-card__price" data-k>${money(product.price, product.currency)}</p>
-        <p class="stage-card__desc" data-k>${esc(product.description)}</p>
-        <button type="button" class="stage-card__image" data-k data-open-product="${esc(product.slug)}" aria-label="View ${esc(product.name)} details">
-          ${product.image ? `<img src="${esc(product.image)}" alt="${esc(product.alt)}" loading="lazy" />` : ""}
-        </button>
-        <p class="card__sub" data-k>
-          <span>${esc(categoryLabel(product.category || "other"))}</span>
-          <span class="stock stock--${stock.state}">${esc(stock.text)}</span>
-        </p>
-        <div data-k>${sizesHtml(product, "stage")}</div>
-        <div data-k>${actionsHtml(product)}</div>
-      </div>`;
-  });
-
-  scheduleFrame();
+function addCrewMember(slug, spot = null) {
+  if (crew.length >= CREW_MAX) {
+    setCrewStatus(`That's ${CREW_MAX} people. Send this list first, or message us about a bigger order.`, "error");
+    return;
+  }
+  crew.push({ slug, size: "", name: "", spot });
+  setCrewStatus("");
+  renderCrew();
 }
 
-let frameQueued = false;
+function renderCrew() {
+  if (!crewRows) return;
+  const products = store.getProducts().filter((product) => availability(product).state !== "out");
+  crew = crew.filter((member) => products.some((product) => product.slug === member.slug));
 
-function scheduleFrame() {
-  if (frameQueued) return;
-  frameQueued = true;
-  requestAnimationFrame(() => {
-    frameQueued = false;
-    updateHeaderTone();
-    if (stageLive) stageFrame();
+  $$("[data-spot]", crewPhoto).forEach((button) => {
+    const colour = MEMBERS_ONLY.find((item) => item.key === CREW_SPOTS[Number(button.dataset.spot)].colour);
+    button.hidden = !products.some((product) => product.slug === colour.slug);
+    const added = crew.some((member) => member.spot === Number(button.dataset.spot));
+    button.classList.toggle("is-added", added);
+    button.textContent = added ? "✓" : "+";
   });
+
+  crewRows.innerHTML = crew
+    .map((member, index) => {
+      const product = store.getProduct(member.slug);
+      return `
+        <li class="crew__row" data-member="${index}">
+          <img src="${esc(product.image)}" alt="" />
+          <input class="crew__name" type="text" maxlength="40" placeholder="Name" aria-label="Name of person ${index + 1}" value="${esc(member.name)}" data-crew-field="name" />
+          <button type="button" class="icon-btn" data-crew-remove aria-label="Remove person ${index + 1}">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+          <select class="crew__product" aria-label="Piece for person ${index + 1}" data-crew-field="slug">${products
+            .map((item) => `<option value="${esc(item.slug)}"${item.slug === member.slug ? " selected" : ""}>${esc(item.name)}</option>`)
+            .join("")}</select>
+          <select aria-label="Size for person ${index + 1}" data-crew-field="size">${
+            product.sizes.length > 1 ? `<option value="">Size</option>` : ""
+          }${product.sizes
+            .map((size) => `<option${size === member.size ? " selected" : ""}>${esc(size)}</option>`)
+            .join("")}</select>
+        </li>`;
+    })
+    .join("");
+
+  const total = crew.reduce((sum, member) => sum + store.getProduct(member.slug).price, 0);
+  $("[data-crew-count]").textContent = crew.length ? `${crew.length} ${crew.length === 1 ? "person" : "people"}` : "Nobody yet";
+  $("[data-crew-total]").textContent = money(total);
+  $("[data-crew-send]").disabled = !crew.length;
+  $("[data-crew-bag]").disabled = !crew.some((member) => store.getProduct(member.slug).allowDirectCheckout);
 }
 
-let stageLive = false;
-const heroPlate = $("[data-plate-hero]");
-const heroCopy = $("[data-stage-hero]");
-const heroNodes = $$("[data-out]", heroCopy || document);
-const outro = $("[data-stage-outro]");
-const outroLines = $$("[data-line]", outro || document);
+crewPhoto?.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-spot]");
+  if (!button) return;
+  const spot = Number(button.dataset.spot);
+  if (crew.some((member) => member.spot === spot)) {
+    crew = crew.filter((member) => member.spot !== spot);
+    renderCrew();
+  } else {
+    addCrewMember(MEMBERS_ONLY.find((item) => item.key === CREW_SPOTS[spot].colour).slug, spot);
+  }
+});
 
-function stageFrame() {
-  const rect = stage.getBoundingClientRect();
-  const viewport = window.innerHeight;
-  if (rect.bottom < -viewport || rect.top > viewport * 2) return;
+$("[data-crew-add]")?.addEventListener("click", () => {
+  const first = store.getProducts().find((product) => availability(product).state !== "out");
+  if (!first) return;
+  addCrewMember(first.slug);
+  $("[data-member]:last-child [data-crew-field=name]", crewRows)?.focus();
+});
 
-  const u = clamp(-rect.top / Math.max(1, rect.height - viewport));
-  const mobile = window.innerWidth < 860;
-  const span = (OUTRO_START - HERO_END) / stageBeats.length;
+crewRows?.addEventListener("input", (event) => {
+  const field = event.target.dataset.crewField;
+  const member = crew[Number(event.target.closest("[data-member]")?.dataset.member)];
+  if (!field || !member) return;
+  member[field] = event.target.value;
+  if (field === "slug") {
+    const index = crew.indexOf(member);
+    member.spot = null;
+    member.size = "";
+    renderCrew();
+    $(`[data-member="${index}"] [data-crew-field=slug]`, crewRows)?.focus();
+  }
+});
 
-  // Hero: type blurs away line by line, the poster eases back.
-  const heroOut = range(u, 0.012, 0.1);
-  const stagger = 0.4 / Math.max(1, heroNodes.length - 1);
-  heroNodes.forEach((node, index) => {
-    const k = clamp((heroOut - index * stagger) / 0.6);
-    node.style.opacity = String(1 - k);
-    node.style.filter = k > 0.001 ? `blur(${(k * 12).toFixed(2)}px)` : "none";
-    node.style.transform = `translate3d(0, ${(-k * 24).toFixed(1)}px, 0)`;
-  });
-  heroCopy.style.visibility = heroOut >= 1 ? "hidden" : "visible";
+crewRows?.addEventListener("click", (event) => {
+  if (!event.target.closest("[data-crew-remove]")) return;
+  crew.splice(Number(event.target.closest("[data-member]").dataset.member), 1);
+  renderCrew();
+  $("[data-crew-add]").focus();
+});
 
-  const heroFade = range(u, 0.09, HERO_END + 0.02);
-  heroPlate.style.opacity = String(1 - heroFade);
-  heroPlate.style.transform = `scale(${(1 + 0.1 * range(u, 0, HERO_END)).toFixed(4)})`;
-  heroPlate.style.visibility = heroFade >= 1 ? "hidden" : "visible";
+function crewSize(member) {
+  const { sizes } = store.getProduct(member.slug);
+  return sizes.length > 1 ? member.size : sizes[0];
+}
 
-  let active = -1;
-
-  stageBeats.forEach((beat, index) => {
-    const start = HERO_END + index * span;
-    const enter = easeOut(range(u, start - 0.03, start + 0.045));
-    const leave = easeIn(range(u, start + span - 0.05, start + span + 0.015));
-    const hold = range(u, start, start + span);
-    const amount = beat.ready
-      ? easeOut(range(u, start + 0.04, start + 0.085)) * (1 - easeIn(range(u, start + span - 0.085, start + span - 0.045)))
-      : 0;
-    const visible = enter > 0.001 && leave < 0.999;
-
-    if (enter > 0.5 && leave < 0.5) active = index;
-
-    // Photograph: rises in, drifts while held, lifts away.
-    let x = 0;
-    let y = ((1 - enter) * 34 - leave * 26) * (viewport / 100);
-    let scale = 0.9 + 0.1 * enter + 0.04 * hold;
-
-    if (amount > 0) {
-      if (mobile) {
-        // Fit the photograph into the space between the header and the sheet.
-        const top = 84;
-        const free = viewport - beat.card.offsetHeight - top - 16;
-        const fit = 0.96 * Math.min(1, free / beat.figure.offsetHeight, (window.innerWidth - 32) / beat.figure.offsetWidth);
-        y += (top + free / 2 - viewport / 2) * amount;
-        scale *= 1 + (fit - 1) * amount;
-      } else {
-        x = ((beat.side === "left" ? 1 : -1) * beat.card.offsetWidth * amount) / 2;
-      }
-    }
-
-    beat.figure.style.visibility = visible ? "visible" : "hidden";
-    beat.figure.style.opacity = String(enter * (1 - leave));
-    beat.figure.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) scale(${scale.toFixed(4)})`;
-
-    // Card: slides in from its edge (from the bottom on phones).
-    if (amount !== beat.amount) {
-      beat.amount = amount;
-      const off = (1 - amount) * 100;
-      beat.card.style.transform = mobile
-        ? `translate3d(0, ${off}%, 0)`
-        : `translate3d(${beat.side === "left" ? -off : off}%, 0, 0)`;
-      beat.card.style.visibility = amount < 0.002 ? "hidden" : "visible";
-      beat.card.inert = amount < 0.6;
-      $$("[data-k]", beat.card).forEach((node, i) => {
-        const t = clamp((amount - 0.3 - i * 0.05) / 0.4);
-        node.style.opacity = String(t);
-        node.style.transform = `translate3d(0, ${((1 - t) * 18).toFixed(1)}px, 0)`;
-      });
-    }
-
-    beat.tick.classList.toggle("is-on", index === active);
-  });
-
-  // A card slides in under the header: match the header to it.
-  const under = stageBeats.find((beat) => beat.amount > 0.5);
-  const nextTone = under && !mobile && rect.bottom > viewport * 0.5 ? "light" : null;
-  if (nextTone !== stageHeaderTone) {
-    stageHeaderTone = nextTone;
-    updateHeaderTone();
+$("[data-crew-send]")?.addEventListener("click", () => {
+  const missing = crew.findIndex((member) => !crewSize(member));
+  if (missing >= 0) {
+    setCrewStatus(`Choose a size for person ${missing + 1}.`, "error");
+    $(`[data-member="${missing}"] [data-crew-field=size]`, crewRows)?.focus();
+    return;
   }
 
-  // Outro: the pool photograph fades up, the last line rises out of its masks.
-  const outroIn = range(u, OUTRO_START, OUTRO_START + 0.05);
-  const lines = range(u, OUTRO_START + 0.03, 0.985);
-  outro.style.opacity = String(outroIn);
-  outro.style.visibility = outroIn <= 0 ? "hidden" : "visible";
-  outroLines.forEach((line, index) => {
-    const t = easeOut(clamp((lines - index * 0.18) / 0.7));
-    line.style.transform = `translate3d(0, ${((1 - t) * 110).toFixed(1)}%, 0)`;
+  const lines = crew.map((member, index) => {
+    const product = store.getProduct(member.slug);
+    return `${index + 1}. ${member.name.trim() || `Person ${index + 1}`}: ${product.name}, size ${crewSize(member)}`;
   });
+  const message = `Hi PeaceMagents, here's our crew order:\n${lines.join("\n")}\nTotal: ${$("[data-crew-total]").textContent}. Is everything available?`;
 
-  rail.style.opacity = u > HERO_END - 0.02 && u < OUTRO_START ? "1" : "0";
-  rail.style.setProperty("--fill", range(u, HERO_END, OUTRO_START).toFixed(4));
-}
+  store.recordEnquiry({ productName: "Crew order", channel: "whatsapp", message });
+  window.open(`https://wa.me/${SELLER.whatsappNumber}?text=${encodeURIComponent(message)}`, "_blank", "noopener");
+  setCrewStatus("WhatsApp is open with your list. Press send there to finish.", "success");
+});
 
-function setStageMode() {
-  const live = Boolean(stage) && !reducedMotion.matches;
-  if (live === stageLive) return;
-  stageLive = live;
-  stage?.classList.toggle("stage--live", live);
-
-  if (!live && stage) {
-    stageHeaderTone = null;
-    // Hand every element back to the stylesheet.
-    $$("[style]", stage).forEach((node) => node.removeAttribute("style"));
-    stageBeats.forEach((beat) => {
-      beat.card.inert = false;
-      beat.amount = -1;
-    });
+$("[data-crew-bag]")?.addEventListener("click", () => {
+  const ready = crew.filter((member) => store.getProduct(member.slug).allowDirectCheckout);
+  const missing = ready.find((member) => !crewSize(member));
+  if (missing) {
+    const index = crew.indexOf(missing);
+    setCrewStatus(`Choose a size for person ${index + 1}.`, "error");
+    $(`[data-member="${index}"] [data-crew-field=size]`, crewRows)?.focus();
+    return;
   }
 
-  scheduleFrame();
-}
+  const added = ready.filter((member) => store.addToCart(member.slug, crewSize(member), 1).ok);
+  crew = crew.filter((member) => !added.includes(member));
+  updateBagCount(true);
+  renderCrew();
+  setCrewStatus(
+    crew.length
+      ? `${added.length} added to your bag. The rest are sold by enquiry or out of stock: send them on WhatsApp.`
+      : `${added.length} added to your bag.`,
+    "success"
+  );
+});
 
 /* ============================================================
    FOOTER WORDMARK — sized to span the footer exactly
@@ -1193,16 +1339,9 @@ function fitText() {
 /* ============================================================
    START
 ============================================================ */
-buildStage();
-setStageMode();
-reducedMotion.addEventListener("change", setStageMode);
-
-window.addEventListener("scroll", scheduleFrame, { passive: true });
-window.addEventListener("resize", () => {
-  stageBeats.forEach((beat) => (beat.amount = -1));
-  fitText();
-  scheduleFrame();
-});
+buildPeace();
+buildCrew();
+window.addEventListener("resize", fitText);
 
 fitText();
 document.fonts?.ready.then(fitText);
@@ -1211,8 +1350,10 @@ const yearEl = $("[data-year]");
 if (yearEl) yearEl.textContent = String(new Date().getFullYear());
 
 updateBagCount();
-scheduleFrame();
-initShop().then(handlePaymentReturn);
+initShop().then(() => {
+  openSharedItem();
+  handlePaymentReturn();
+});
 
 // Stock moves while a tab sits open: refresh when the shopper comes back to it.
 document.addEventListener("visibilitychange", () => {

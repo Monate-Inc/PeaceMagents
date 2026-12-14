@@ -4,3 +4,5 @@ supabase/
 .github/
 *.md
 .env*
+private/
+*.zip
