@@ -289,6 +289,52 @@ def storefront(browser):
     check("the shop says Gweru, never Harare", "Born and raised in Gweru" in copy and "Harare" not in copy)
     page.context.close()
 
+    # Every tab, link and address ends up where it says
+    places = [("New", "#new", "New in"), ("Tees", "#tees", "Tees"), ("Caps", "#caps", "Caps"), ("Members Only", "#members", "Members Only"),
+              ("Pick your peace", "#peace", None), ("Crew order", "#crew", None), ("Lookbook", "#world", None), ("Contact", "#contact", None), ("All", "#shop", "All pieces")]
+    where = """(hash) => {
+      const filter = ['#new', '#tees', '#caps', '#members', '#shop', '#saved'].includes(hash);
+      const gap = document.querySelector(filter ? '#shop' : hash).getBoundingClientRect().top - document.querySelector('[data-header]').getBoundingClientRect().bottom;
+      const atEnd = innerHeight + scrollY >= document.documentElement.scrollHeight - 4;
+      return {hash: location.hash, landed: Math.abs(gap) < 45 || atEnd, gap, title: document.querySelector('[data-shop-title]').textContent,
+              lit: [...document.querySelectorAll('.tabs [aria-current]')].map(t => t.textContent), names: [...document.querySelectorAll('[data-shop-grid] h3')].map(n => n.textContent)};
+    }"""
+    for width, height in [(1280, 700), (390, 844)]:
+        page = new_page(browser, width, height)
+        page.goto(BASE, wait_until="networkidle")
+        category = page.evaluate("fetch('/rest/v1/products').then(r => r.json()).then(all => Object.fromEntries(all.map(p => [p.name, p.category])))")
+
+        def right(label, hash_, title, how):
+            page.wait_for_timeout(1500)
+            at = page.evaluate(where, hash_)
+            pure = hash_ not in ("#tees", "#caps") or (at["names"] and all(category[n] == hash_[1:] for n in at["names"]))
+            good = at["hash"] == hash_ and at["landed"] and at["lit"] == [label] and (title is None or at["title"] == title) and pure
+            check(f"{label} {how} opens {label} at {width}px", good, {k: v for k, v in at.items() if k != "names"})
+
+        for label, hash_, title in places:  # one after another, as a shopper would
+            page.locator(".tabs").get_by_text(label, exact=True).click()
+            right(label, hash_, title, "tab")
+        page.locator(".tabs").get_by_text("Tees", exact=True).click()
+        page.wait_for_timeout(800)
+        page.locator(".tabs").get_by_text("Caps", exact=True).click()
+        page.wait_for_timeout(800)
+        page.go_back()
+        right("Tees", "#tees", "Tees", "via Back")
+        page.reload(wait_until="networkidle")
+        right("Tees", "#tees", "Tees", "after refresh")
+        page.locator(".tabs").get_by_text("Crew order", exact=True).click()
+        page.wait_for_timeout(800)
+        page.locator(".tabs").get_by_text("Contact", exact=True).click()
+        page.wait_for_timeout(800)
+        page.go_back()
+        right("Crew order", "#crew", None, "via Back")
+        for label, hash_, title in places:
+            page.goto("about:blank")
+            page.goto(f"{BASE}/{hash_}", wait_until="networkidle")
+            right(label, hash_, title, "address")
+        check(f"no errors while moving around at {width}px", not page.errors, page.errors[:2])
+        page.context.close()
+
     # Shared link
     page = new_page(browser)
     page.goto(BASE + "/?item=halo-tee", wait_until="networkidle")
@@ -521,6 +567,11 @@ def admin(browser, folder):
     page.locator("[data-inventory-body] tr").get_by_role("button", name="Hide").click()
     page.get_by_text("Test Drop Hoodie is now hidden from the shop.").wait_for()
     check("quick +1 and hide-from-shop work", True)
+
+    for tab, panel in [("scan", "Scanned this session"), ("inventory", "Stock by product"), ("product", "Add a product"), ("ledger", "Everything that came in and went out"), ("orders", "Online orders"), ("enquiries", "Enquiries"), ("staff", "Your staff")]:
+        page.locator(f"#tab-{tab}").click()
+        shown = page.locator("[data-admin-panel]:visible")
+        check(f"admin tab {tab} opens only its own page", shown.count() == 1 and panel in shown.inner_text())
 
     # Orders and enquiries
     page.locator("#tab-orders").click()

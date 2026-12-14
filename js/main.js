@@ -278,11 +278,73 @@ document.addEventListener("click", (event) => {
   const go = event.target.closest("[data-go-filter]");
   if (!go) return;
   event.preventDefault();
+  const filter = go.dataset.goFilter;
+  const hash = filter === "all" ? "#shop" : `#${filter}`;
+  if (window.location.hash !== hash) history.pushState(null, "", hash);
+  openFilter(filter);
+});
+
+function openFilter(filter) {
   resetFilters();
-  activeCategory = go.dataset.goFilter;
+  activeCategory = filter;
   renderShop();
   scrollToShop();
+}
+
+/* Every tab has its own address (/#tees, /#caps, /#crew…), so refresh,
+   Back, and shared links all return to the same place. */
+const FILTER_HASHES = { "#shop": "all", "#new": "new", "#tees": "tees", "#caps": "caps", "#members": "members", "#saved": "saved" };
+
+window.addEventListener("popstate", () => {
+  const { hash } = window.location;
+  if (FILTER_HASHES[hash]) openFilter(FILTER_HASHES[hash]);
+  else if (!hash) {
+    resetFilters();
+    renderShop();
+    window.scrollTo({ top: 0 });
+  } else if (/^#[a-z-]+$/.test(hash)) $(hash)?.scrollIntoView();
 });
+history.scrollRestoration = "manual"; // otherwise Back also jumps to the old scroll position
+
+/* On arrival, land only once the products are in: they change the page height. */
+function openAddress() {
+  const { hash } = window.location;
+  const target = FILTER_HASHES[hash] ? $("#shop") : /^#[a-z-]+$/.test(hash) ? $(hash) : null;
+  if (!target) return;
+  if (FILTER_HASHES[hash]) {
+    activeCategory = FILTER_HASHES[hash];
+    renderShop();
+  }
+  target.scrollIntoView({ behavior: "instant" });
+}
+
+/* One tab is highlighted: the section on screen, or the shop filter in use. */
+const tabs = $$(".tabs > *");
+let tabFrame = 0;
+
+function highlightTab() {
+  tabFrame = 0;
+  const line = $("[data-header]").getBoundingClientRect().bottom + window.innerHeight * 0.25;
+  const atEnd = window.innerHeight + window.scrollY >= root.scrollHeight - 4;
+  const section = $$("main > section[id]").filter((el) => el.getBoundingClientRect().top <= line).pop();
+  const id = atEnd ? "contact" : section?.id;
+  const current = tabs.find((tab) =>
+    ["top", "shop", undefined].includes(id) ? tab.dataset.goFilter === activeCategory : tab.getAttribute("href") === `#${id}`
+  );
+  if (current?.hasAttribute("aria-current")) return;
+  tabs.forEach((tab) => tab.removeAttribute("aria-current"));
+  if (!current) return;
+  current.setAttribute("aria-current", "true");
+  // Keep it in view on phones, where the bar scrolls sideways.
+  const bar = current.parentElement;
+  bar.scrollTo({ left: current.offsetLeft - (bar.clientWidth - current.offsetWidth) / 2, behavior: reducedMotion.matches ? "auto" : "smooth" });
+}
+
+function scheduleHighlight() {
+  if (!tabFrame) tabFrame = requestAnimationFrame(highlightTab);
+}
+window.addEventListener("scroll", scheduleHighlight, { passive: true });
+window.addEventListener("resize", scheduleHighlight);
 
 function scrollToShop() {
   $("#shop")?.scrollIntoView({ behavior: reducedMotion.matches ? "auto" : "smooth" });
@@ -376,9 +438,7 @@ function renderShop() {
   const colour = SHOP_COLOURS.find((item) => item.key === activeColour);
   renderColourFilters();
   renderSavedCount();
-  $$(".tabs [data-go-filter]").forEach((tab) =>
-    tab.setAttribute("aria-pressed", String(tab.dataset.goFilter === activeCategory))
-  );
+  scheduleHighlight();
   if (shopTitle) shopTitle.textContent = categoryLabel(activeCategory);
   if (shopMore) shopMore.hidden = true;
 
@@ -1381,6 +1441,7 @@ if (yearEl) yearEl.textContent = String(new Date().getFullYear());
 
 updateBagCount();
 initShop().then(() => {
+  openAddress();
   openSharedItem();
   handlePaymentReturn();
 });

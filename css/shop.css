@@ -31,7 +31,7 @@ body { padding-bottom: var(--tabbar-h); }
 }
 
 .tabs {
-  display: flex; gap: clamp(18px, 2.4vw, 34px); overflow-x: auto; scrollbar-width: none;
+  position: relative; display: flex; gap: clamp(18px, 2.4vw, 34px); overflow-x: auto; scrollbar-width: none;
   max-width: 1480px; margin: 0 auto; padding-inline: var(--pad);
 }
 .tabs::-webkit-scrollbar { display: none; }
@@ -41,7 +41,7 @@ body { padding-bottom: var(--tabbar-h); }
   border-bottom: 3px solid transparent;
 }
 .tabs > *:hover { border-color: var(--line-strong); }
-.tabs > [aria-pressed="true"] { font-weight: 700; border-color: var(--peace); }
+.tabs > [aria-current] { font-weight: 700; border-color: var(--peace); }
 
 @media (max-width: 759px) {
   .hide-phone { display: none !important; }
