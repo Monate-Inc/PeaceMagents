@@ -12,6 +12,7 @@ any failure.
 """
 
 import os
+import re
 import sys
 import tempfile
 
@@ -22,6 +23,8 @@ from playwright.sync_api import sync_playwright
 
 BASE = os.environ.get("PREVIEW_URL", "http://localhost:4173")
 CHROME = os.environ.get("CHROME_PATH", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" if sys.platform == "darwin" else "/usr/bin/google-chrome")
+with open(os.path.join(os.path.dirname(__file__), "../js/config.js")) as config:
+    WHATSAPP = re.search(r'whatsappNumber: "(\d+)"', config.read()).group(1)
 results = []
 
 
@@ -181,7 +184,7 @@ def storefront(browser):
     dialog.locator("label.size", has_text="XL").first.click()
     dialog.get_by_role("button", name="Enquire").click()
     href = page.locator("[data-enquire-dialog] [data-channel=whatsapp]").get_attribute("href")
-    check("WhatsApp link uses digits-only number, product and size", href.startswith("https://wa.me/263783057337?text=") and "Sage%20Wash%20Graphic%20Tee%2C%20size%20XL" in href, href)
+    check("WhatsApp link uses digits-only number, product and size", href.startswith(f"https://wa.me/{WHATSAPP}?text=") and "Sage%20Wash%20Graphic%20Tee%2C%20size%20XL" in href, href)
     page.locator("[data-enquire-dialog] [data-dialog-close]").click()
 
     # Bag

@@ -7,6 +7,13 @@ const root = path.resolve(import.meta.dirname, "..");
 const out = path.join(root, "dist");
 const PUBLIC = ["index.html", "admin.html", "staff.html", "favicon.ico", "css", "js", "assets"];
 
+// Reminder that can't be missed: never publish with the test phone number.
+const contactsAreTest = /CONTACTS_ARE_TEST\s*=\s*true/.test(fs.readFileSync(path.join(root, "js/config.js"), "utf8"));
+if (contactsAreTest && process.env.WRANGLER_COMMAND === "deploy") {
+  console.error("\nSTOP: js/config.js still has the TEST WhatsApp number. Add the real numbers and Instagram, then set CONTACTS_ARE_TEST to false.\n");
+  process.exit(1);
+}
+
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out);
 for (const item of PUBLIC) fs.cpSync(path.join(root, item), path.join(out, item), { recursive: true });
