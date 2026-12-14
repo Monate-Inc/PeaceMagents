@@ -29,7 +29,7 @@ test("all migrations apply cleanly, in order, twice", async () => {
   `);
 
   const files = fs.readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
-  assert.equal(files.length, 12);
+  assert.equal(files.length, 13);
 
   for (let pass = 0; pass < 2; pass++) {
     for (const file of files) {
@@ -182,4 +182,70 @@ test("security: a signed-in customer cannot make themselves an admin", async () 
   }
   const profile = await one("select role, full_name from public.profiles where id = $1", [id]);
   assert.deepEqual(profile, { role: "customer", full_name: "Tari" });
+});
+
+/* ---------- staff and store sales ---------- */
+
+const STAFF = "00000000-0000-4000-8000-0000000000d1";
+const sell = (by, items, request, method = "cash") =>
+  one("select (record_store_sale($1, $2::jsonb, $3, $4)).*", [by, JSON.stringify(items), method, request]);
+const req = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const stockOf = async (slug) => (await one("select stock from products where slug = $1", [slug])).stock;
+
+test("staff: a sale lowers stock, uses database prices, names the seller, and counts once", async () => {
+  await db.query("insert into auth.users (id, email) values ($1, 'x@staff.test')", [STAFF]);
+  await db.query("insert into staff_members (id, full_name, username, phone, auth_email) values ($1, 'Rudo Moyo', 'rudo', '+263771234567', 'x@staff.test')", [STAFF]);
+  const before = await stockOf("worldwide-mascot-tee");
+  const items = [{ slug: "worldwide-mascot-tee", size: "M", quantity: 1, price_cents: 1 }, { slug: "worldwide-mascot-tee", size: "L", quantity: 1 }];
+  const sale = await sell(STAFF, items, req(1), "ecocash");
+  assert.equal(sale.total_cents, 3000);
+  assert.equal((await sell(STAFF, items, req(1), "ecocash")).id, sale.id);
+  assert.equal(await stockOf("worldwide-mascot-tee"), before - 2);
+  const moves = (await db.query("select * from stock_movements where created_by = $1", [STAFF])).rows;
+  assert.equal(moves.length, 2);
+  assert.ok(moves.every((m) => m.reason === "sold-in-store" && m.stock_before - 1 === m.stock_after));
+});
+
+test("staff: overselling, missing sizes, bad payment and hidden items are refused whole", async () => {
+  const before = await stockOf("worldwide-mascot-tee");
+  const ask = (items, method = "cash") => ["select record_store_sale($1, $2::jsonb, $3, gen_random_uuid())", [STAFF, JSON.stringify(items), method]];
+  const ok = { slug: "worldwide-mascot-tee", size: "M", quantity: 1 };
+  await fails(...ask([{ ...ok, quantity: 99 }]), /Only \d+ of/);
+  await fails(...ask([ok, { slug: "go-crazy-tee", quantity: 1 }]), /Choose a size/);
+  await fails(...ask([ok], "iou"), /how the customer paid/);
+  await fails(...ask([ok, { slug: "nope", quantity: 1 }]), /no longer for sale/);
+  await fails(...ask([{ ...ok, quantity: -1 }]), /quantity between/);
+  assert.equal(await stockOf("worldwide-mascot-tee"), before);
+});
+
+test("staff: switched-off staff cannot sell; only the owner can cancel, once, and stock returns", async () => {
+  const sale = await sell(STAFF, [{ slug: "camo-snapback", quantity: 2 }], req(2));
+  const after = await stockOf("camo-snapback");
+  await fails("select void_store_sale($1, $2)", [sale.id, STAFF], /Only the owner/);
+  await db.query("update profiles set role = 'admin' where id = $1", [ADMIN]);
+  await db.query("select void_store_sale($1, $2)", [sale.id, ADMIN]);
+  assert.equal(await stockOf("camo-snapback"), after + 2);
+  await fails("select void_store_sale($1, $2)", [sale.id, ADMIN], /already cancelled/);
+  await db.query("update staff_members set active = false where id = $1", [STAFF]);
+  await fails("select record_store_sale($1, '[]'::jsonb, 'cash', gen_random_uuid())", [STAFF], /cannot record sales/);
+});
+
+test("staff: eight wrong passwords lock a login, a success clears it", async () => {
+  for (let i = 0; i < 7; i++) await db.query("select login_result('staff:a', false)");
+  assert.equal((await one("select login_allowed('staff:a') as ok")).ok, true);
+  await db.query("select login_result('staff:a', false)");
+  assert.equal((await one("select login_allowed('staff:a') as ok")).ok, false);
+  await db.query("select login_result('staff:a', true)");
+  assert.equal((await one("select login_allowed('staff:a') as ok")).ok, true);
+});
+
+test("security: browsers cannot read staff or sales, or call the staff functions", async () => {
+  for (const role of ["anon", "authenticated"]) {
+    for (const table of ["staff_members", "store_sales", "store_sale_items", "login_attempts"]) {
+      assert.equal((await one("select has_table_privilege($1, $2, 'select, insert, update, delete') as ok", [role, `public.${table}`])).ok, false);
+    }
+    for (const fn of ["record_store_sale(uuid, jsonb, text, uuid)", "void_store_sale(uuid, uuid)", "staff_sales_totals()", "login_allowed(text)", "login_result(text, boolean)"]) {
+      assert.equal((await one("select has_function_privilege($1, $2, 'execute') as ok", [role, `public.${fn}`])).ok, false, `${role} ${fn}`);
+    }
+  }
 });

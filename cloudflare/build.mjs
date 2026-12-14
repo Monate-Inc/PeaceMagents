@@ -5,7 +5,7 @@ import path from "node:path";
 
 const root = path.resolve(import.meta.dirname, "..");
 const out = path.join(root, "dist");
-const PUBLIC = ["index.html", "admin.html", "favicon.ico", "css", "js", "assets"];
+const PUBLIC = ["index.html", "admin.html", "staff.html", "favicon.ico", "css", "js", "assets"];
 
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out);

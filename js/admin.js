@@ -64,6 +64,7 @@ const REASON_LABELS = {
   stocktake: "Stocktake correction",
   adjustment: "Manual correction",
   "sold-in-store": "Sold in store",
+  "sale-cancelled": "Sale cancelled",
   damaged: "Damaged or lost",
   gifted: "Gift or sample",
   "sale-paynow": "Sold online (Paynow)",
@@ -218,6 +219,7 @@ function showTab(name) {
   });
   $$("[data-admin-panel]").forEach((panel) => (panel.hidden = panel.dataset.adminPanel !== name));
   if (name !== "scan") stopCamera();
+  if (name === "staff") renderStaff().catch(() => {});
 }
 
 tabs.forEach((tab, index) => {
@@ -252,7 +254,7 @@ async function refreshStock() {
 }
 
 async function loadEverything() {
-  const results = await Promise.allSettled([refreshStock(), renderOrders(), renderEnquiries()]);
+  const results = await Promise.allSettled([refreshStock(), renderOrders(), renderEnquiries(), renderStaff()]);
   const failed = results.find((result) => result.status === "rejected");
   if (failed) toast(failed.reason?.message || "Some data couldn't be loaded.");
 }
@@ -1089,6 +1091,141 @@ $("[data-enquiries-body]")?.addEventListener("change", async (event) => {
   } catch (error) {
     toast(error.message);
     renderEnquiries().catch(() => {});
+  }
+});
+
+/* ============================================================
+   STAFF — hire, reset, switch off, and what each person sold
+============================================================ */
+const PAID_BY = { cash: "Cash", ecocash: "EcoCash", onemoney: "OneMoney", card: "Card" };
+const staffBody = $("[data-staff-body]");
+const salesBody = $("[data-sales-body]");
+const resetDialog = $("[data-reset-dialog]");
+let resetId = null;
+
+async function renderStaff() {
+  let data;
+  try {
+    data = await api("/api/admin/staff");
+  } catch (error) {
+    staffBody.innerHTML = `<tr><td colspan="6" class="muted">${esc(error.message)}</td></tr>`;
+    throw error;
+  }
+
+  staffBody.innerHTML = data.staff.length
+    ? data.staff
+        .map(
+          (person) => `
+      <tr>
+        <td data-label="Name"><strong>${esc(person.name)}</strong></td>
+        <td data-label="Signs in with"><span>${[person.username, person.phone, person.email].filter(Boolean).map(esc).join("<br>")}</span></td>
+        <td class="num" data-label="Sold today">${usd(person.centsToday)}<br><small>${person.salesToday} ${person.salesToday === 1 ? "sale" : "sales"}</small></td>
+        <td class="num" data-label="Sold in total">${usd(person.centsAll)}<br><small>${person.salesAll} ${person.salesAll === 1 ? "sale" : "sales"}</small></td>
+        <td data-label="Login"><span class="pill pill--${person.active ? "ok" : "out"}">${person.active ? "On" : "Switched off"}</span></td>
+        <td data-label="Actions"><div class="row-actions" data-person="${esc(person.id)}" data-name="${esc(person.name)}">
+          <button type="button" data-staff-action="reset">New password</button>
+          <button type="button" data-staff-action="${person.active ? "switch-off" : "switch-on"}">${person.active ? "Switch off" : "Switch on"}</button>
+        </div></td>
+      </tr>`
+        )
+        .join("")
+    : `<tr><td colspan="6" class="muted">Nobody yet. Create the first login below.</td></tr>`;
+
+  salesBody.innerHTML = data.sales.length
+    ? data.sales
+        .map(
+          (sale) => `
+      <tr>
+        <td data-label="When">${esc(when(sale.createdAt))}</td>
+        <td data-label="Sale">${esc(sale.number)}</td>
+        <td data-label="Items"><span>${sale.items.map((item) => `${esc(item.name)}${item.size ? ` (${esc(item.size)})` : ""} × ${Number(item.quantity)}`).join("<br>")}</span></td>
+        <td data-label="Sold by">${esc(sale.seller)}</td>
+        <td data-label="Paid by">${esc(PAID_BY[sale.method] || sale.method)}</td>
+        <td class="num" data-label="Total">${usd(sale.totalCents)}</td>
+        <td data-label="Actions"><div class="row-actions">${
+          sale.cancelled ? `<span class="pill pill--out">Cancelled</span>` : `<button type="button" data-cancel-sale="${esc(sale.id)}">Cancel sale</button>`
+        }</div></td>
+      </tr>`
+        )
+        .join("")
+    : `<tr><td colspan="7" class="muted">Sales your staff make will be listed here.</td></tr>`;
+}
+
+$("[data-staff-form]").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = $("button[type=submit]", form);
+  const values = Object.fromEntries(new FormData(form));
+  button.disabled = true;
+  setStatus("[data-staff-status]", "Creating the login…");
+  try {
+    await api("/api/admin/staff", { method: "POST", body: JSON.stringify(values) });
+    form.reset();
+    setStatus("[data-staff-status]", `${values.name.trim()} can now sign in at ${location.host}/staff.`, "success");
+    await renderStaff();
+  } catch (error) {
+    setStatus("[data-staff-status]", error.message, "error");
+  } finally {
+    button.disabled = false;
+  }
+});
+
+staffBody.addEventListener("click", async (event) => {
+  const action = event.target.closest("[data-staff-action]")?.dataset.staffAction;
+  if (!action) return;
+  const { person, name } = event.target.closest("[data-person]").dataset;
+
+  if (action === "reset") {
+    resetId = person;
+    $("[data-reset-form]").reset();
+    $("[data-reset-who]").textContent = `For ${name}. Their old password stops working.`;
+    setStatus("[data-reset-status]", "");
+    resetDialog.showModal();
+    return;
+  }
+
+  try {
+    await api("/api/admin/staff", { method: "PATCH", body: JSON.stringify({ id: person, action }) });
+    toast(`${name}'s login is ${action === "switch-off" ? "switched off" : "on again"}.`);
+    await renderStaff();
+  } catch (error) {
+    toast(error.message);
+  }
+});
+
+$("[data-reset-close]").addEventListener("click", () => resetDialog.close());
+$("[data-reset-form]").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  try {
+    await api("/api/admin/staff", { method: "PATCH", body: JSON.stringify({ id: resetId, action: "reset-password", password: event.currentTarget.elements.password.value }) });
+    resetDialog.close();
+    toast("New password saved.");
+  } catch (error) {
+    setStatus("[data-reset-status]", error.message, "error");
+  }
+});
+
+// Cancelling puts stock back, so it takes a second tap.
+salesBody.addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-cancel-sale]");
+  if (!button) return;
+  if (!button.dataset.sure) {
+    button.dataset.sure = "yes";
+    button.textContent = "Tap again to cancel";
+    window.setTimeout(() => {
+      delete button.dataset.sure;
+      button.textContent = "Cancel sale";
+    }, 4000);
+    return;
+  }
+  button.disabled = true;
+  try {
+    await api("/api/admin/staff", { method: "PATCH", body: JSON.stringify({ action: "cancel-sale", saleId: button.dataset.cancelSale }) });
+    toast("Sale cancelled. The stock is back.");
+    await Promise.all([renderStaff(), refreshStock()]);
+  } catch (error) {
+    toast(error.message);
+    renderStaff().catch(() => {});
   }
 });
 

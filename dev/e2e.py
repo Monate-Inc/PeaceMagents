@@ -274,6 +274,12 @@ def storefront(browser):
     check("reduced motion: no sideways scroll", overflow(page) == 0)
     page.context.close()
 
+    page = new_page(browser)
+    page.goto(BASE, wait_until="networkidle")
+    copy = page.content()
+    check("the shop says Gweru, never Harare", "Born and raised in Gweru" in copy and "Harare" not in copy)
+    page.context.close()
+
     # Shared link
     page = new_page(browser)
     page.goto(BASE + "/?item=halo-tee", wait_until="networkidle")
@@ -331,6 +337,82 @@ def storefront(browser):
                 worst = max(worst, overflow(page))
             check(f"no sideways scroll at {width}px, {theme}", worst == 0 and not page.errors, f"overflow {worst}, {page.errors[:2]}")
             page.context.close()
+
+
+def staff(browser):
+    owner = new_page(browser, 1280, 900)
+    owner.goto(BASE + "/admin", wait_until="networkidle")
+    owner.locator("#admin-email").fill("admin@peacemagents.test")
+    owner.locator("#admin-password").fill("preview")
+    owner.get_by_role("button", name="Sign in").click()
+    owner.locator("#tab-staff").click()
+    owner.locator("#s-name").fill("Rudo <i>Moyo")
+    owner.locator("#s-username").fill("rudo")
+    owner.locator("#s-password").fill("first-pass-1")
+    owner.get_by_role("button", name="Create their login").click()
+    owner.get_by_text("Enter an email or a phone number.").wait_for()
+    check("hiring asks for an email or phone", True)
+    owner.locator("#s-phone").fill("077 123 4567")
+    owner.get_by_role("button", name="Create their login").click()
+    owner.get_by_text("can now sign in at").wait_for()
+    check("owner hires staff; names are shown as text", "Rudo <i>Moyo" in owner.locator("[data-staff-body]").inner_text())
+
+    page = new_page(browser, 390, 844)
+    page.goto(BASE + "/staff", wait_until="networkidle")
+    check("staff page shows only the sign-in form", page.locator("[data-gate]").is_visible() and not page.locator("[data-till]").is_visible())
+    page.locator("#login").fill("0771234567")
+    page.locator("#password").fill("wrong-pass")
+    page.get_by_role("button", name="Sign in").click()
+    page.get_by_text("don't match").wait_for()
+    page.locator("#password").fill("first-pass-1")
+    page.get_by_role("button", name="Sign in").click()
+    page.locator("[data-till]").wait_for()
+    check("staff sign in with a phone number", "rudo" in page.locator("[data-user]").inner_text())
+    check("till fits a phone", overflow(page) == 0)
+
+    page.locator("[data-find]").fill("mascot")
+    item = page.locator("[data-slug=worldwide-mascot-tee]")
+    before = int(item.locator("small").inner_text().split()[-2])
+    item.click()
+    page.locator("[data-size=M]").click()
+    page.get_by_role("button", name="One more").click()
+    check("two tees total $30", page.locator("[data-total]").inner_text() == "$30.00")
+    page.get_by_role("button", name="Complete sale").click()
+    check("a sale needs a payment method", "Choose how the customer paid." in page.locator("[data-sale-status]").inner_text())
+    page.locator(".pay input[value=ecocash]").check()
+    page.get_by_role("button", name="Complete sale").click()
+    page.get_by_text("Sold. S-").wait_for()
+    after = int(page.locator("[data-slug=worldwide-mascot-tee] small").inner_text().split()[-2])
+    check("the sale lowers stock by 2", after == before - 2, (before, after))
+    check("the sale is in 'My sales today'", "1 sale, $30.00" in page.locator("[data-today-total]").inner_text())
+    check("staff cannot open the admin's data", page.evaluate("fetch('/api/admin/staff', {headers: {Authorization: 'Bearer ' + JSON.parse(localStorage.pm_staff_session).accessToken}}).then(r => r.status)") == 401)
+
+    page.get_by_role("button", name="Change password").click()
+    page.locator("#pw-current").fill("first-pass-1")
+    page.locator("#pw-next").fill("my-own-pass-2")
+    page.get_by_role("button", name="Save password").click()
+    page.get_by_text("Password changed").wait_for()
+    page.reload(wait_until="networkidle")
+    check("staff stay signed in after a reload", page.locator("[data-till]").is_visible())
+
+    owner.locator("#tab-scan").click()
+    owner.locator("#tab-staff").click()
+    owner.get_by_text("$30.00").first.wait_for()
+    check("owner sees who sold what", "Rudo" in owner.locator("[data-sales-body]").inner_text() and "EcoCash" in owner.locator("[data-sales-body]").inner_text())
+    owner.locator("[data-cancel-sale]").first.click()
+    owner.get_by_role("button", name="Tap again to cancel").click()
+    owner.get_by_text("The stock is back.").wait_for()
+    page.reload(wait_until="networkidle")
+    page.locator("[data-find]").fill("mascot")
+    check("cancelling puts the stock back", int(page.locator("[data-slug=worldwide-mascot-tee] small").inner_text().split()[-2]) == before)
+
+    owner.get_by_role("button", name="Switch off").click()
+    owner.get_by_text("login is switched off").wait_for()
+    page.reload(wait_until="networkidle")
+    check("switching off locks staff out at once", page.locator("[data-gate]").is_visible() and "switched off" in page.locator("[data-login-status]").inner_text())
+    check("staff and owner pages: no unexpected console errors", not [e for e in page.errors + owner.errors if "40" not in e], (page.errors + owner.errors)[:3])
+    page.context.close()
+    owner.context.close()
 
 
 def admin(browser, folder):
@@ -457,6 +539,8 @@ def admin(browser, folder):
     check("hidden product does not appear in the shop", page.get_by_role("heading", name="Test Drop Hoodie").count() == 0)
     page.context.close()
 
+    staff(browser)
+
     # Admin on a phone, both themes
     for theme in ("light", "dark"):
         page = new_page(browser, 390, 844, theme)
@@ -466,7 +550,7 @@ def admin(browser, folder):
         page.get_by_role("button", name="Sign in").click()
         page.locator("[data-admin-dashboard]").wait_for()
         worst = overflow(page)
-        for tab in ("inventory", "product", "ledger", "orders", "enquiries", "scan"):
+        for tab in ("inventory", "product", "ledger", "orders", "enquiries", "staff", "scan"):
             page.locator(f"#tab-{tab}").click()
             page.wait_for_timeout(120)
             worst = max(worst, overflow(page))

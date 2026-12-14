@@ -1,0 +1,28 @@
+/* The till: used standing, one-handed, on a phone or a counter tablet. */
+.till { display: grid; gap: 14px; margin: 20px 0 14px; }
+@media (min-width: 900px) { .till { grid-template-columns: minmax(0, 1.5fr) minmax(320px, 1fr); align-items: start; } .till__sale { position: sticky; top: 14px; } }
+.till__items, .till__sale { display: grid; gap: 12px; padding: clamp(16px, 2.4vw, 26px); border-radius: var(--radius-lg); background: var(--surface); }
+.till h1, .till h2 { font-stretch: 110%; font-size: 1.4rem; font-weight: 700; letter-spacing: -0.02em; }
+.till .block__head { margin: 0; }
+.till .search { max-width: none; background: var(--bg); }
+.till__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 10px; max-height: 62vh; overflow-y: auto; overscroll-behavior: contain; padding: 3px; }
+.till__item { display: grid; grid-template-rows: auto 1fr auto; gap: 4px; padding: 8px; text-align: left; border: 1px solid var(--line); border-radius: 12px; font-size: 0.88rem; line-height: 1.25; }
+.till__item:hover:not([disabled]) { border-color: var(--text); }
+.till__item[disabled] { opacity: 0.5; cursor: not-allowed; }
+.till__item img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; background: var(--surface-2); }
+.till__item small { display: flex; justify-content: space-between; }
+.till__item b { color: var(--text); }
+.till .lines:empty::after { content: "Tap an item to add it."; color: var(--muted); }
+.till .line { grid-template-columns: 1fr auto; padding: 12px 0; }
+.pay { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pay legend { font-size: 0.86rem; font-weight: 600; margin-bottom: 8px; }
+.pay label { position: relative; }
+.pay input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.pay span { display: grid; place-items: center; min-height: 48px; border: 1px solid var(--line-strong); border-radius: var(--radius); font-weight: 600; }
+.pay input:checked + span { background: var(--btn-bg); color: var(--btn-text); border-color: var(--btn-bg); }
+.pay input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.till__total { display: flex; justify-content: space-between; align-items: baseline; padding-top: 12px; border-top: 1px solid var(--line); }
+.till__total strong { font-size: 2rem; font-stretch: 112%; font-variant-numeric: tabular-nums; }
+.till .btn--block { min-height: 54px; }
+.size-pick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.size-pick .btn { min-height: 56px; }

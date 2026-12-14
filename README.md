@@ -4,7 +4,8 @@ Streetwear storefront, admin dashboard and payment API for PeaceMagents — *Cal
 
 - **Storefront** (`index.html`): search-first shop with category tabs, colour filters, sorting, saved pieces, shareable product links, bag and Paynow checkout, plus Enquire by WhatsApp, email or call. Three things of its own: **Pick your peace** (choose a Members Only colour and the shop takes it on), **Crew order** (tap people in the group photo to build one list for a group) and the lookbook. Light and dark themes.
 - **Admin** (`admin.html`, at `/admin`): scan barcodes with the phone camera to add stock, take stock out, or create a product; see what is in stock, what is held, what came in and what went out; manage products, orders and enquiries.
-- **API** (`api/`): 12 serverless functions over Supabase (database, auth, storage) and Paynow.
+- **Staff** (`staff.html`, at `/staff`): staff sign in with a username, email or phone number and record in-person sales. The owner creates, resets and switches off their logins under Admin → Staff, and sees who sold what.
+- **API** (`api/`): 16 serverless functions over Supabase (database, auth, storage) and Paynow.
 
 Plain HTML, CSS and JavaScript. The only build step copies the public files into `dist/`.
 
@@ -20,14 +21,14 @@ Admin sign-in for the preview: `admin@peacemagents.test` / `preview`. The previe
 ## Tests
 
 ```bash
-npm test               # 45 tests: SQL migrations on a real Postgres (PGlite) + API handlers
-npm run test:e2e       # 98 browser checks; needs `npm run preview` running, plus
+npm test               # 61 tests: SQL migrations on a real Postgres (PGlite) + API handlers
+npm run test:e2e       # 114 browser checks; needs `npm run preview` running, plus
                        # pip install playwright pillow python-barcode
 ```
 
 ## Go live
 
-1. **Supabase** — in the SQL Editor run every file in `supabase/migrations/` in order, `001` to `012`. If the database already exists, run only the ones not yet applied (`009` to `012` are new). Create a public storage bucket named `product-images`. Create the owner's user under Authentication, then make them an admin:
+1. **Supabase** — in the SQL Editor run every file in `supabase/migrations/` in order, `001` to `013`. If the database already exists, run only the ones not yet applied (`009` to `013` are new). Create a public storage bucket named `product-images`. Create the owner's user under Authentication, then make them an admin:
    ```sql
    update public.profiles set role = 'admin' where id = '<that user''s id>';
    ```

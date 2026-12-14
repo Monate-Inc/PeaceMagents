@@ -30,7 +30,7 @@
     <button type="submit" class="btn btn--solid btn--block">Sign in</button>
     <p class="form-status" data-login-status role="alert"></p>
   </form>
-  <p class="form-hint">For PeaceMagents staff. <a class="text-link" href="/">Back to the shop</a></p>
+  <p class="form-hint">For the owner. Staff <a class="text-link" href="/staff">sign in here</a>. <a class="text-link" href="/">Back to the shop</a></p>
 </main>
 
 <p class="admin-loading" data-admin-loading>Checking your session…</p>
@@ -68,6 +68,7 @@
     <button type="button" role="tab" class="tab" id="tab-ledger" data-admin-tab="ledger" aria-selected="false" aria-controls="panel-ledger" tabindex="-1">In &amp; out</button>
     <button type="button" role="tab" class="tab" id="tab-orders" data-admin-tab="orders" aria-selected="false" aria-controls="panel-orders" tabindex="-1">Orders</button>
     <button type="button" role="tab" class="tab" id="tab-enquiries" data-admin-tab="enquiries" aria-selected="false" aria-controls="panel-enquiries" tabindex="-1">Enquiries</button>
+    <button type="button" role="tab" class="tab" id="tab-staff" data-admin-tab="staff" aria-selected="false" aria-controls="panel-staff" tabindex="-1">Staff</button>
   </div>
 
   <!-- SCAN -->
@@ -268,7 +269,54 @@
       </table>
     </div>
   </section>
+
+  <!-- STAFF -->
+  <section class="panel" id="panel-staff" role="tabpanel" aria-labelledby="tab-staff" data-admin-panel="staff" hidden>
+    <div class="block">
+      <div class="block__head"><h2>Your staff</h2><p class="form-hint">They sign in at <a class="text-link" href="/staff" data-staff-link>/staff</a> and can only sell.</p></div>
+      <table class="table">
+        <thead><tr><th>Name</th><th>Signs in with</th><th class="num">Sold today</th><th class="num">Sold in total</th><th>Login</th><th>Change</th></tr></thead>
+        <tbody data-staff-body></tbody>
+      </table>
+    </div>
+
+    <div class="block block--narrow">
+      <h2>Hire someone</h2>
+      <form class="form" data-staff-form novalidate>
+        <div class="form__row">
+          <div class="field"><label for="s-name">Full name</label><input id="s-name" name="name" type="text" maxlength="120" autocomplete="off" required /></div>
+          <div class="field"><label for="s-username">Username</label><input id="s-username" name="username" type="text" maxlength="24" autocomplete="off" autocapitalize="none" spellcheck="false" required /></div>
+        </div>
+        <div class="form__row">
+          <div class="field"><label for="s-phone">Phone number</label><input id="s-phone" name="phone" type="tel" maxlength="40" placeholder="0771234567" autocomplete="off" /></div>
+          <div class="field"><label for="s-email">Email</label><input id="s-email" name="email" type="email" maxlength="180" autocomplete="off" /></div>
+        </div>
+        <p class="form-hint">Give a phone number, an email, or both. They can sign in with any of them, or with the username.</p>
+        <div class="field"><label for="s-password">First password</label><input id="s-password" name="password" type="text" minlength="8" maxlength="72" autocomplete="off" spellcheck="false" required /><p class="form-hint">At least 8 characters. Tell them in person; they can change it after signing in.</p></div>
+        <div class="actions"><button type="submit" class="btn btn--solid">Create their login</button></div>
+        <p class="form-status" data-staff-status role="status" aria-live="polite"></p>
+      </form>
+    </div>
+
+    <div class="block">
+      <h2>Latest sales in person</h2>
+      <table class="table">
+        <thead><tr><th>When</th><th>Sale</th><th>Items</th><th>Sold by</th><th>Paid by</th><th class="num">Total</th><th>Change</th></tr></thead>
+        <tbody data-sales-body></tbody>
+      </table>
+    </div>
+  </section>
 </div>
+
+<dialog class="dialog" data-reset-dialog data-tone="light" aria-labelledby="reset-title">
+  <form class="dialog__body" data-reset-form novalidate>
+    <h2 id="reset-title">New password</h2>
+    <p class="form-hint" data-reset-who></p>
+    <div class="field"><label for="r-password">New password</label><input id="r-password" name="password" type="text" minlength="8" maxlength="72" autocomplete="off" spellcheck="false" required /></div>
+    <div class="actions"><button type="submit" class="btn btn--solid">Save password</button><button type="button" class="btn btn--ghost" data-reset-close>Cancel</button></div>
+    <p class="form-status" data-reset-status role="alert"></p>
+  </form>
+</dialog>
 
 <div class="toast" data-toast role="status" aria-live="polite"></div>
 

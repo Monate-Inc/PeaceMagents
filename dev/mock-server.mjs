@@ -2,7 +2,8 @@
  * LOCAL PREVIEW SERVER — no Supabase, Paynow or Vercel account needed.
  *
  *   npm run preview        →  http://localhost:4173
- *   admin sign-in          →  admin@peacemagents.test / preview
+ *   admin sign-in (/admin) →  admin@peacemagents.test / preview
+ *   staff sign-in (/staff) →  create one under Admin > Staff
  *
  * Serves the real storefront and admin files and stands in for the
  * backend with an in-memory copy of the catalogue (read from
@@ -18,6 +19,8 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
+
+import { normalisePhone, passwordProblem } from "../lib/staff-rules.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PORT = Number(process.env.PORT || 4173);
@@ -75,6 +78,8 @@ const db = {
   movements: [],
   orders: [],
   enquiries: [],
+  staff: [],
+  sales: [],
 };
 
 db.products.forEach((p) => {
@@ -222,10 +227,91 @@ async function api(req, res, url) {
     return res.end();
   }
 
+  /* ----- staff: a simplified stand-in for api/login.js and api/staff ----- */
+  if (route === "POST /api/login") {
+    const body = json();
+    const login = String(body.login || "").trim().toLowerCase();
+    const phone = normalisePhone(login);
+    if (login === ADMIN.email && body.password === ADMIN.password) return send(res, 200, { ok: true, session: { access_token: TOKEN, refresh_token: "preview-refresh", expires_in: 3600 } });
+    const person = db.staff.find((s) => s.username === login || (s.email && s.email === login) || (s.phone && s.phone === phone));
+    if (!person || person.password !== body.password) return send(res, 401, { ok: false, error: "That login and password don't match." });
+    if (!person.active) return send(res, 403, { ok: false, error: "This staff login is switched off. Speak to the owner." });
+    return send(res, 200, { ok: true, session: { access_token: `staff-${person.id}`, refresh_token: "none", expires_in: 36000 } });
+  }
+
+  if (url.pathname.startsWith("/api/staff/")) {
+    const person = db.staff.find((s) => req.headers.authorization === `Bearer staff-${s.id}`);
+    const seller = isAdmin(req) ? { id: "owner", name: "Owner", username: null, role: "admin" } : person && { ...person, role: "staff" };
+    if (!seller) return send(res, 401, { ok: false, error: "Sign in first." });
+    if (person && !person.active) return send(res, 403, { ok: false, error: "This staff login is switched off. Speak to the owner." });
+
+    if (route === "POST /api/staff/password") {
+      const { current, next } = json();
+      if (passwordProblem(next)) return send(res, 400, { ok: false, error: passwordProblem(next) });
+      if (!person || current !== person.password) return send(res, 400, { ok: false, error: "Your current password isn't right." });
+      person.password = next;
+      return send(res, 200, { ok: true });
+    }
+    if (route === "GET /api/staff/sales" && url.searchParams.has("barcode")) {
+      const link = db.barcodes.find((b) => b.barcode === url.searchParams.get("barcode"));
+      return send(res, 200, { ok: true, slug: db.products.find((p) => p.id === link?.product_id)?.slug || null, size: link?.size || null });
+    }
+    if (route === "GET /api/staff/sales") return send(res, 200, { ok: true, me: { name: seller.name, username: seller.username, role: seller.role }, sales: db.sales.filter((s) => s.soldBy === seller.id) });
+    if (route === "POST /api/staff/sales") {
+      const body = json();
+      const again = db.sales.find((s) => s.requestId === body.requestId);
+      if (again) return send(res, 201, { ok: true, number: again.number, totalCents: again.totalCents });
+      if (!["cash", "ecocash", "onemoney", "card"].includes(body.method)) return send(res, 400, { ok: false, error: "Choose how the customer paid." });
+      const rows = (body.items || []).map((item) => ({ ...item, product: db.products.find((p) => p.slug === item.slug && p.active) }));
+      if (!rows.length || rows.some((r) => !r.product)) return send(res, 400, { ok: false, error: "One of these items is no longer for sale." });
+      for (const { product } of rows) {
+        const free = product.stock - product.reserved_stock;
+        if (free < rows.filter((r) => r.product === product).reduce((n, r) => n + r.quantity, 0)) return send(res, 400, { ok: false, error: `Only ${free} of "${product.name}" can be sold right now.` });
+      }
+      rows.forEach((r) => move(r.product, -r.quantity, "sold-in-store", { size: r.size }));
+      const sale = { id: crypto.randomUUID(), requestId: body.requestId, number: `S-${crypto.randomBytes(3).toString("hex").toUpperCase()}`, soldBy: seller.id, seller: seller.name, method: body.method, totalCents: rows.reduce((n, r) => n + r.product.price_cents * r.quantity, 0), cancelled: false, createdAt: new Date().toISOString(), items: rows.map((r) => ({ name: r.product.name, size: r.size, quantity: r.quantity, unitPriceCents: r.product.price_cents, slug: r.slug })) };
+      db.sales.unshift(sale);
+      return send(res, 201, { ok: true, number: sale.number, totalCents: sale.totalCents });
+    }
+  }
+
   /* ----- admin ----- */
   if (url.pathname.startsWith("/api/admin/")) {
     if (!req.headers.authorization) return send(res, 401, { ok: false, error: "Authentication required." });
     if (!isAdmin(req)) return send(res, 401, { ok: false, error: "Invalid or expired authentication session." });
+  }
+
+  if (route === "GET /api/admin/staff") {
+    return send(res, 200, { ok: true, sales: db.sales, staff: db.staff.map(({ password, ...s }) => {
+      const mine = db.sales.filter((sale) => sale.soldBy === s.id && !sale.cancelled);
+      const cents = mine.reduce((n, sale) => n + sale.totalCents, 0);
+      return { ...s, salesToday: mine.length, centsToday: cents, salesAll: mine.length, centsAll: cents };
+    }) });
+  }
+  if (route === "POST /api/admin/staff") {
+    const b = json();
+    const person = { id: crypto.randomUUID(), name: String(b.name || "").trim(), username: String(b.username || "").trim().toLowerCase(), email: String(b.email || "").trim().toLowerCase() || null, phone: normalisePhone(b.phone), password: b.password, active: true };
+    const error = person.name.length < 2 ? "Enter their full name." : !/^[a-z0-9][a-z0-9._-]{2,23}$/.test(person.username) ? "Username: 3 to 24 letters or numbers, no spaces." : b.phone && !person.phone ? "Enter the phone number like 0771234567 or +263771234567." : !person.email && !person.phone ? "Enter an email or a phone number." : passwordProblem(b.password) || (db.staff.some((s) => s.username === person.username) ? "Another staff member already uses that username." : "");
+    if (error) return send(res, 400, { ok: false, error });
+    db.staff.push(person);
+    return send(res, 201, { ok: true });
+  }
+  if (route === "PATCH /api/admin/staff") {
+    const b = json();
+    if (b.action === "cancel-sale") {
+      const sale = db.sales.find((s) => s.id === b.saleId && !s.cancelled);
+      if (!sale) return send(res, 400, { ok: false, error: "This sale was already cancelled." });
+      sale.cancelled = true;
+      sale.items.forEach((i) => move(db.products.find((p) => p.slug === i.slug), i.quantity, "sale-cancelled", { size: i.size }));
+      return send(res, 200, { ok: true });
+    }
+    const person = db.staff.find((s) => s.id === b.id);
+    if (!person) return send(res, 404, { ok: false, error: "Staff member not found." });
+    if (b.action === "reset-password") {
+      if (passwordProblem(b.password)) return send(res, 400, { ok: false, error: passwordProblem(b.password) });
+      person.password = b.password;
+    } else person.active = b.action === "switch-on";
+    return send(res, 200, { ok: true });
   }
 
   if (route === "GET /api/admin/session") return send(res, 200, { ok: true, user: { email: ADMIN.email, role: "admin" } });
@@ -349,6 +435,7 @@ http
       let file = decodeURIComponent(url.pathname);
       if (file === "/") file = "/index.html";
       if (file === "/admin") file = "/admin.html";
+      if (file === "/staff") file = "/staff.html";
       const full = path.join(ROOT, file);
 
       if (!full.startsWith(ROOT) || /\/(node_modules|supabase|api|lib|dev|\.git)\//.test(full) || !fs.existsSync(full) || fs.statSync(full).isDirectory()) {

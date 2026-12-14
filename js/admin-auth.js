@@ -8,10 +8,20 @@
  * API call is still checked server-side (valid token AND role = admin).
  */
 
-const KEY = "pm_admin_session";
+let KEY = "pm_admin_session";
 let config = null;
 let session = null;
 let refreshing = null;
+
+/** The staff till keeps its own session, so one device can hold both. Call before initAuth. */
+export function useSession(key) {
+  KEY = key;
+}
+
+/** Keeps a session our own server signed in. */
+export function adoptSession(data) {
+  save(toSession(data));
+}
 
 function load() {
   try {
