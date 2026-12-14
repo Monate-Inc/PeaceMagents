@@ -29,7 +29,7 @@ test("all migrations apply cleanly, in order, twice", async () => {
   `);
 
   const files = fs.readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
-  assert.equal(files.length, 11);
+  assert.equal(files.length, 12);
 
   for (let pass = 0; pass < 2; pass++) {
     for (const file of files) {
@@ -168,4 +168,18 @@ test("security: shoppers cannot call server-only functions or read private table
 
   const rls = await db.query(`select relname from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' and not relrowsecurity`);
   assert.deepEqual(rls.rows, [], "every public table has row level security enabled");
+});
+
+test("security: a signed-in customer cannot make themselves an admin", async () => {
+  const id = "00000000-0000-4000-8000-0000000000c1";
+  await db.query("insert into auth.users (id, email) values ($1, 'customer@example.com')", [id]);
+  await db.exec(`create or replace function auth.uid() returns uuid language sql stable as $$ select '${id}'::uuid $$; grant usage on schema auth to authenticated; set role authenticated`);
+  try {
+    await fails("update public.profiles set role = 'admin' where id = $1", [id], /permission denied/);
+    await db.query("update public.profiles set full_name = 'Tari' where id = $1", [id]);
+  } finally {
+    await db.exec("reset role; create or replace function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;");
+  }
+  const profile = await one("select role, full_name from public.profiles where id = $1", [id]);
+  assert.deepEqual(profile, { role: "customer", full_name: "Tari" });
 });

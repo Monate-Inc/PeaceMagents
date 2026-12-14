@@ -20,14 +20,14 @@ Admin sign-in for the preview: `admin@peacemagents.test` / `preview`. The previe
 ## Tests
 
 ```bash
-npm test               # 40 tests: SQL migrations on a real Postgres (PGlite) + API handlers
+npm test               # 41 tests: SQL migrations on a real Postgres (PGlite) + API handlers
 npm run test:e2e       # 91 browser checks; needs `npm run preview` running, plus
                        # pip install playwright pillow python-barcode
 ```
 
 ## Go live
 
-1. **Supabase** — in the SQL Editor run every file in `supabase/migrations/` in order, `001` to `011`. If the database already exists, run only the ones not yet applied (`009`, `010` and `011` are new). Create a public storage bucket named `product-images`. Create the owner's user under Authentication, then make them an admin:
+1. **Supabase** — in the SQL Editor run every file in `supabase/migrations/` in order, `001` to `012`. If the database already exists, run only the ones not yet applied (`009` to `012` are new). Create a public storage bucket named `product-images`. Create the owner's user under Authentication, then make them an admin:
    ```sql
    update public.profiles set role = 'admin' where id = '<that user''s id>';
    ```
