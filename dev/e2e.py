@@ -285,6 +285,22 @@ def storefront(browser):
     check("product sheet fits a phone without sideways scroll", page.evaluate("(d => d.scrollWidth - d.clientWidth)(document.querySelector('[data-product-dialog]'))") == 0)
     page.context.close()
 
+    # No Paynow keys yet: the bag becomes a WhatsApp order
+    page = new_page(browser, 390, 844)
+    page.route("**/api/config", lambda route: route.fulfill(json={"ok": True, "supabaseUrl": BASE, "supabaseAnonKey": "preview-anon-key", "payments": False}))
+    page.goto(BASE + "/?item=wanted-mugshot-tee", wait_until="networkidle")
+    dialog = page.locator("[data-product-dialog]")
+    dialog.locator("label.size", has_text="L").first.click()
+    dialog.get_by_role("button", name="Add to bag").click()
+    page.locator(".tabbar [data-bag-open]").click()
+    check("without Paynow the bag hides card checkout", not page.get_by_role("button", name="Pay with Paynow").is_visible() and not page.locator("#co-email").is_visible())
+    page.evaluate("window.open = (url) => { window.__opened = url; }")
+    page.locator("[data-bag-whatsapp]").click()
+    opened = page.evaluate("decodeURIComponent(window.__opened || '')")
+    check("without Paynow the bag is sent as a WhatsApp order", "1 x Wanted Mugshot Tee, L: $15" in opened and "Total: $15" in opened, opened)
+    page.screenshot(path=os.environ["SHOT"]) if os.environ.get("SHOT") else None
+    page.context.close()
+
     # Widths x themes
     for width, height in [(360, 740), (390, 844), (768, 1024), (1024, 768), (1280, 800), (1920, 1080)]:
         for theme in ("light", "dark"):

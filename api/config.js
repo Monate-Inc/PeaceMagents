@@ -22,5 +22,7 @@ export default function handler(req, res) {
     ok: true,
     supabaseUrl,
     supabaseAnonKey,
+    // Until Paynow is set up the bag is sent as a WhatsApp order instead.
+    payments: Boolean(process.env.PAYNOW_INTEGRATION_ID && process.env.PAYNOW_INTEGRATION_KEY),
   });
 }

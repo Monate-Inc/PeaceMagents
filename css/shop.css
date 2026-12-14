@@ -246,6 +246,8 @@ body { padding-bottom: var(--tabbar-h); }
   .look__wide { aspect-ratio: auto; }
 }
 
+.drawer__pay { display: grid; gap: 12px; }
+
 /* ---------- phone tab bar ---------- */
 
 .tabbar { display: none; }

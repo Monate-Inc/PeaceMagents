@@ -8,7 +8,10 @@
     "preview": "node dev/mock-server.mjs",
     "test": "node --test --experimental-test-module-mocks tests/*.test.mjs",
     "test:e2e": "python3 dev/e2e.py",
-    "dev": "npx vercel dev"
+    "dev": "npx vercel dev",
+    "build": "node cloudflare/build.mjs",
+    "deploy": "wrangler deploy",
+    "preview:cloudflare": "wrangler dev"
   },
   "keywords": [],
   "author": "",
@@ -18,7 +21,8 @@
     "@supabase/supabase-js": "^2.116.0"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.6.1"
+    "@electric-sql/pglite": "^0.6.1",
+    "wrangler": "^4.173.1"
   },
   "type": "module"
 }

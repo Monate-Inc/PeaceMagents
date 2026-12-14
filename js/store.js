@@ -118,6 +118,11 @@ export async function loadProducts() {
   return productsCache;
 }
 
+/* False while the shop has no Paynow keys: orders then go by WhatsApp. */
+export async function paymentsEnabled() {
+  return (await loadConfig()).payments === true;
+}
+
 export function getProducts() {
   return productsCache;
 }

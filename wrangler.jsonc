@@ -1,0 +1,19 @@
+{
+  // Cloudflare Workers (free plan). Deploy with: npm run deploy
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "peacemagents",
+  "main": "cloudflare/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "build": { "command": "node cloudflare/build.mjs" },
+  "assets": {
+    "directory": "./dist/",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  // Every 15 minutes: settle missed payments, release abandoned stock.
+  "triggers": { "crons": ["7,22,37,52 * * * *"] },
+  "observability": { "enabled": true },
+  // Public address only. Keys are secrets: see README.
+  "vars": { "SUPABASE_URL": "https://kgqxsabeyuaarbldmwtt.supabase.co" }
+}

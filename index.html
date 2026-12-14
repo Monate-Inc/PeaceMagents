@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>PeaceMagents — Calm rebels. Everywhere.</title>
-<meta name="description" content="PeaceMagents streetwear from Harare. Every tee is $15. Pick your colour and pay with Paynow, or message the seller first." />
+<meta name="description" content="PeaceMagents streetwear from Harare. Every tee is $15. Pick your colour, then order online or message the seller first." />
 <meta name="color-scheme" content="light dark" />
 <meta property="og:title" content="PeaceMagents — Calm rebels. Everywhere." />
 <meta property="og:description" content="Streetwear from Harare, worn wherever you are." />
@@ -59,7 +59,7 @@
     <img class="hero__photo" src="assets/hero/ring.webp" width="918" height="1080" alt="A person in a blue PeaceMagents tee meditating on grass inside a ring of tees in every colour" fetchpriority="high" />
     <div class="hero__copy">
       <h1>Calm rebels. Everywhere.</h1>
-      <p>Streetwear from Harare. Every tee is $15: find your colour, pay with Paynow or ask us first.</p>
+      <p>Streetwear from Harare. Every tee is $15: find your colour, then order online or ask us first.</p>
       <div class="hero__actions">
         <button type="button" class="btn btn--solid" data-go-filter="tees">Shop tees</button>
         <a class="btn btn--ghost" href="#peace">Pick your colour</a>
@@ -184,7 +184,7 @@
         <div><dt>Order on WhatsApp</dt><dd>A real person answers, usually fast.</dd></div>
         <div><dt>Pick up in Harare</dt><dd>Skip the wait and collect direct.</dd></div>
         <div><dt>Ships worldwide</dt><dd>Zimbabwe, South Africa and beyond.</dd></div>
-        <div><dt>Pay with Paynow</dt><dd>EcoCash, OneMoney, Visa or Mastercard.</dd></div>
+        <div data-payments-only><dt>Pay with Paynow</dt><dd>EcoCash, OneMoney, Visa or Mastercard.</dd></div>
       </dl>
     </div>
   </section>
@@ -256,7 +256,7 @@
     <div class="site-footer__word" aria-hidden="true"><span data-fit-text>PeaceMagents</span></div>
     <div class="site-footer__bottom">
       <span>© <span data-year></span> PeaceMagents</span>
-      <span>Prices in USD. Delivery is arranged with you after payment.</span>
+      <span>Prices in USD. Delivery is arranged with you when you order.</span>
     </div>
   </div>
 </footer>
@@ -281,6 +281,7 @@
   <div class="drawer__lines" data-bag-lines></div>
   <form class="drawer__foot" data-checkout-form novalidate hidden>
     <div class="drawer__total"><span>Subtotal</span><strong data-bag-subtotal>$0</strong></div>
+    <div class="drawer__pay" data-payments-only>
     <div class="field">
       <label for="co-name">Full name</label>
       <input id="co-name" name="name" type="text" autocomplete="name" maxlength="120" required />
@@ -296,6 +297,11 @@
     <button class="btn btn--solid btn--block" type="submit" data-checkout-button>Pay with Paynow</button>
     <p class="form-status" data-checkout-status role="status" aria-live="polite"></p>
     <p class="form-hint">You'll finish payment on Paynow by EcoCash, OneMoney, Visa or Mastercard. Your items are held for 20 minutes.</p>
+    </div>
+    <div class="drawer__pay" data-whatsapp-only hidden>
+      <button class="btn btn--whatsapp btn--block" type="button" data-bag-whatsapp>Order on WhatsApp</button>
+      <p class="form-hint">This opens WhatsApp with your bag written out. We'll confirm stock, payment and delivery with you there.</p>
+    </div>
   </form>
 </aside>
 

@@ -470,7 +470,37 @@ async function refreshProducts({ trimBag = false } = {}) {
   renderCrew();
 }
 
+/* Paynow checkout, or a WhatsApp order while Paynow isn't set up. */
+async function applyPaymentMode() {
+  let payments;
+  try {
+    payments = await store.paymentsEnabled();
+  } catch {
+    return; // the shop itself failed to load and says so
+  }
+  $$("[data-payments-only]").forEach((el) => (el.hidden = !payments));
+  $$("[data-whatsapp-only]").forEach((el) => (el.hidden = payments));
+}
+
+$("[data-bag-whatsapp]")?.addEventListener("click", () => {
+  const lines = store
+    .getCart()
+    .map((line) => ({ ...line, product: store.getProduct(line.slug) }))
+    .filter((line) => line.product);
+  if (!lines.length) return;
+
+  const total = lines.reduce((sum, line) => sum + line.product.price * line.qty, 0);
+  const list = lines.map(
+    (line) => `${line.qty} x ${line.product.name}${line.size ? `, ${line.size}` : ""}: ${money(line.product.price * line.qty)}`
+  );
+  const message = `Hi PeaceMagents, I'd like to order:\n${list.join("\n")}\nTotal: ${money(total)}. Is everything available?`;
+
+  store.recordEnquiry({ productName: "Bag order", channel: "whatsapp", message });
+  window.open(`https://wa.me/${SELLER.whatsappNumber}?text=${encodeURIComponent(message)}`, "_blank", "noopener");
+});
+
 async function initShop() {
+  applyPaymentMode();
   if (shopStatus) shopStatus.textContent = "Loading the collection…";
   await refreshProducts();
 }

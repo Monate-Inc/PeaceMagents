@@ -4,9 +4,9 @@ Streetwear storefront, admin dashboard and payment API for PeaceMagents — *Cal
 
 - **Storefront** (`index.html`): search-first shop with category tabs, colour filters, sorting, saved pieces, shareable product links, bag and Paynow checkout, plus Enquire by WhatsApp, email or call. Three things of its own: **Pick your peace** (choose a Members Only colour and the shop takes it on), **Crew order** (tap people in the group photo to build one list for a group) and the lookbook. Light and dark themes.
 - **Admin** (`admin.html`, at `/admin`): scan barcodes with the phone camera to add stock, take stock out, or create a product; see what is in stock, what is held, what came in and what went out; manage products, orders and enquiries.
-- **API** (`api/`): 12 Vercel serverless functions over Supabase (database, auth, storage) and Paynow.
+- **API** (`api/`): 12 serverless functions over Supabase (database, auth, storage) and Paynow.
 
-Plain HTML, CSS and JavaScript. There is no build step.
+Plain HTML, CSS and JavaScript. The only build step copies the public files into `dist/`.
 
 ## Try it without any accounts
 
@@ -20,8 +20,8 @@ Admin sign-in for the preview: `admin@peacemagents.test` / `preview`. The previe
 ## Tests
 
 ```bash
-npm test               # 41 tests: SQL migrations on a real Postgres (PGlite) + API handlers
-npm run test:e2e       # 91 browser checks; needs `npm run preview` running, plus
+npm test               # 45 tests: SQL migrations on a real Postgres (PGlite) + API handlers
+npm run test:e2e       # 93 browser checks; needs `npm run preview` running, plus
                        # pip install playwright pillow python-barcode
 ```
 
@@ -32,8 +32,8 @@ npm run test:e2e       # 91 browser checks; needs `npm run preview` running, plu
    update public.profiles set role = 'admin' where id = '<that user''s id>';
    ```
 2. **Environment variables** — copy `.env.example` and set the same names in your host: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `PAYNOW_INTEGRATION_ID`, `PAYNOW_INTEGRATION_KEY`, `APP_URL`, `CRON_SECRET`.
-3. **Deploy** — `npx vercel --prod`, or connect the GitHub repository to Vercel.
-4. **Reconciliation job** — in GitHub → Settings → Secrets, set `PAYNOW_RECONCILE_URL` (`https://<site>/api/paynow/reconcile`) and `PAYNOW_CRON_SECRET` (same value as `CRON_SECRET`). The workflow in `.github/workflows` then settles payments whose callback was missed.
+3. **Deploy to Cloudflare Workers (free plan)** — `npx wrangler login` once, then `npm run deploy`. Only the files listed in `cloudflare/build.mjs` are published. Set the keys as secrets with `npx wrangler secret bulk <file>`: `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `CRON_SECRET`, and later `PAYNOW_INTEGRATION_ID` and `PAYNOW_INTEGRATION_KEY`. Until both Paynow keys exist, the bag is sent as a WhatsApp order. (`vercel.json` still works if you prefer Vercel, which needs a paid plan for a shop.)
+4. **Missed payments** — `wrangler.jsonc` runs the reconciliation every 15 minutes, so the GitHub workflow is only needed on Vercel.
 5. **Paynow** — while the integration is in test mode, pay with the merchant's own login email and Paynow's test numbers; ask Paynow to set it live when the test payments confirm.
 
 ## Day to day

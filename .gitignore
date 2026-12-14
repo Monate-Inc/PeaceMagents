@@ -9,3 +9,6 @@ npm-debug.log*
 !.env.example
 private/
 *.zip
+dist/
+.wrangler/
+.dev.vars*

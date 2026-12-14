@@ -127,7 +127,7 @@ async function api(req, res, url) {
   const raw = req.method === "GET" ? null : await readBody(req);
   const json = () => { try { return JSON.parse(raw.toString() || "{}"); } catch { return {}; } };
 
-  if (route === "GET /api/config") return send(res, 200, { ok: true, supabaseUrl: `http://${req.headers.host}`, supabaseAnonKey: "preview-anon-key" });
+  if (route === "GET /api/config") return send(res, 200, { ok: true, supabaseUrl: `http://${req.headers.host}`, supabaseAnonKey: "preview-anon-key", payments: process.env.PAYMENTS !== "off" });
 
   if (route === "GET /rest/v1/products") {
     return send(res, 200, db.products.filter((p) => p.active).sort((a, b) => a.sort_order - b.sort_order));
