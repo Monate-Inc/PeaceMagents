@@ -301,6 +301,23 @@ def storefront(browser):
     page.screenshot(path=os.environ["SHOT"]) if os.environ.get("SHOT") else None
     page.context.close()
 
+    # The giant colour word must never run behind the buy button, even in a short window
+    for width, height in [(920, 600), (1024, 600), (1280, 620), (1440, 700), (1920, 800)]:
+        page = new_page(browser, width, height)
+        page.goto(BASE, wait_until="networkidle")
+        gaps = []
+        for colour in ("purple", "sage", "brown"):
+            page.locator(f"[data-peace-colours] input[value={colour}]").click()
+            page.wait_for_timeout(900)
+            gaps.append(page.evaluate("""() => {
+              const word = document.querySelector('[data-peace-word]');
+              const size = parseFloat(getComputedStyle(word).fontSize);
+              const letters = word.getBoundingClientRect().bottom - size * 0.95;
+              return Math.round(letters - document.querySelector('[data-peace-buy]').getBoundingClientRect().bottom);
+            }"""))
+        check(f"colour word stays clear of the buy button at {width}x{height}", min(gaps) >= 0, gaps)
+        page.context.close()
+
     # Widths x themes
     for width, height in [(360, 740), (390, 844), (768, 1024), (1024, 768), (1280, 800), (1920, 1080)]:
         for theme in ("light", "dark"):
